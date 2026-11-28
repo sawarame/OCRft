@@ -1,0 +1,459 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100000010000000000000001 /* OCRftApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000001 /* OCRftApp.swift */; };
+		100000010000000000000002 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000002 /* AppDelegate.swift */; };
+		100000010000000000000003 /* ClipboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000003 /* ClipboardService.swift */; };
+		100000010000000000000004 /* OCRDrawerViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000004 /* OCRDrawerViewModel.swift */; };
+		100000010000000000000005 /* PanelWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000005 /* PanelWindowController.swift */; };
+		100000010000000000000006 /* DrawerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000006 /* DrawerView.swift */; };
+		100000010000000000000007 /* ImageOverlayPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000007 /* ImageOverlayPreview.swift */; };
+		100000010000000000000008 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000008 /* Assets.xcassets */; };
+		100000010000000000000009 /* OCRftCore in Frameworks */ = {isa = PBXBuildFile; productRef = 900000010000000000000002 /* OCRftCore */; };
+		100000010000000000000010 /* OCRftAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000012 /* OCRftAppTests.swift */; };
+		100000010000000000000011 /* OCRftCore in Frameworks */ = {isa = PBXBuildFile; productRef = 900000010000000000000003 /* OCRftCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		700000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 800000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 500000010000000000000001;
+			remoteInfo = OCRft;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		200000010000000000000001 /* OCRftApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRftApp.swift; sourceTree = "<group>"; };
+		200000010000000000000002 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		200000010000000000000003 /* ClipboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardService.swift; sourceTree = "<group>"; };
+		200000010000000000000004 /* OCRDrawerViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRDrawerViewModel.swift; sourceTree = "<group>"; };
+		200000010000000000000005 /* PanelWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelWindowController.swift; sourceTree = "<group>"; };
+		200000010000000000000006 /* DrawerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerView.swift; sourceTree = "<group>"; };
+		200000010000000000000007 /* ImageOverlayPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageOverlayPreview.swift; sourceTree = "<group>"; };
+		200000010000000000000008 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		200000010000000000000009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000010000000000000010 /* OCRft.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OCRft.entitlements; sourceTree = "<group>"; };
+		200000010000000000000011 /* OCRft.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OCRft.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000010000000000000012 /* OCRftAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRftAppTests.swift; sourceTree = "<group>"; };
+		200000010000000000000013 /* OCRftTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OCRftTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		300000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000010000000000000009 /* OCRftCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		300000010000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000010000000000000011 /* OCRftCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		400000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				400000010000000000000002 /* OCRft */,
+				400000010000000000000007 /* OCRftTests */,
+				400000010000000000000008 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		400000010000000000000002 /* OCRft */ = {
+			isa = PBXGroup;
+			children = (
+				400000010000000000000003 /* App */,
+				400000010000000000000004 /* Services */,
+				400000010000000000000006 /* Views */,
+				200000010000000000000008 /* Assets.xcassets */,
+				200000010000000000000009 /* Info.plist */,
+				200000010000000000000010 /* OCRft.entitlements */,
+			);
+			path = OCRft;
+			sourceTree = "<group>";
+		};
+		400000010000000000000003 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000001 /* OCRftApp.swift */,
+				200000010000000000000002 /* AppDelegate.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		400000010000000000000004 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				400000010000000000000005 /* System */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		400000010000000000000005 /* System */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000003 /* ClipboardService.swift */,
+				200000010000000000000004 /* OCRDrawerViewModel.swift */,
+				200000010000000000000005 /* PanelWindowController.swift */,
+			);
+			path = System;
+			sourceTree = "<group>";
+		};
+		400000010000000000000006 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000006 /* DrawerView.swift */,
+				200000010000000000000007 /* ImageOverlayPreview.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		400000010000000000000007 /* OCRftTests */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000012 /* OCRftAppTests.swift */,
+			);
+			path = OCRftTests;
+			sourceTree = "<group>";
+		};
+		400000010000000000000008 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000011 /* OCRft.app */,
+				200000010000000000000013 /* OCRftTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		500000010000000000000001 /* OCRft */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000010000000000000002 /* Build configuration list for PBXNativeTarget "OCRft" */;
+			buildPhases = (
+				300000010000000000000003 /* Sources */,
+				300000010000000000000001 /* Frameworks */,
+				300000010000000000000004 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OCRft;
+			packageProductDependencies = (
+				900000010000000000000002 /* OCRftCore */,
+			);
+			productName = OCRft;
+			productReference = 200000010000000000000011 /* OCRft.app */;
+			productType = "com.apple.product-type.application";
+		};
+		500000010000000000000002 /* OCRftTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000010000000000000003 /* Build configuration list for PBXNativeTarget "OCRftTests" */;
+			buildPhases = (
+				300000010000000000000005 /* Sources */,
+				300000010000000000000002 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				700000010000000000000002 /* PBXTargetDependency */,
+			);
+			name = OCRftTests;
+			packageProductDependencies = (
+				900000010000000000000003 /* OCRftCore */,
+			);
+			productName = OCRftTests;
+			productReference = 200000010000000000000013 /* OCRftTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		800000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					500000010000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					500000010000000000000002 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 500000010000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = 600000010000000000000001 /* Build configuration list for PBXProject "OCRft" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ja;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ja,
+				en,
+				Base,
+			);
+			mainGroup = 400000010000000000000001;
+			packageReferences = (
+				900000010000000000000001 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = 400000010000000000000008 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				500000010000000000000001 /* OCRft */,
+				500000010000000000000002 /* OCRftTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		300000010000000000000004 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000010000000000000008 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		300000010000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000010000000000000001 /* OCRftApp.swift in Sources */,
+				100000010000000000000002 /* AppDelegate.swift in Sources */,
+				100000010000000000000003 /* ClipboardService.swift in Sources */,
+				100000010000000000000004 /* OCRDrawerViewModel.swift in Sources */,
+				100000010000000000000005 /* PanelWindowController.swift in Sources */,
+				100000010000000000000006 /* DrawerView.swift in Sources */,
+				100000010000000000000007 /* ImageOverlayPreview.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		300000010000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000010000000000000010 /* OCRftAppTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		700000010000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 500000010000000000000001 /* OCRft */;
+			targetProxy = 700000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		600000010000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = "$(ARCHS_STANDARD)";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		600000010000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = "$(ARCHS_STANDARD)";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		600000010000000000000021 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = OCRft/OCRft.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OCRft/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sawarame.OCRft;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		600000010000000000000022 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = OCRft/OCRft.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OCRft/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sawarame.OCRft;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		600000010000000000000031 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sawarame.OCRftTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OCRft.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OCRft";
+			};
+			name = Debug;
+		};
+		600000010000000000000032 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sawarame.OCRftTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OCRft.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OCRft";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		600000010000000000000001 /* Build configuration list for PBXProject "OCRft" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				600000010000000000000011 /* Debug */,
+				600000010000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000010000000000000002 /* Build configuration list for PBXNativeTarget "OCRft" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				600000010000000000000021 /* Debug */,
+				600000010000000000000022 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000010000000000000003 /* Build configuration list for PBXNativeTarget "OCRftTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				600000010000000000000031 /* Debug */,
+				600000010000000000000032 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		900000010000000000000001 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		900000010000000000000002 /* OCRftCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 900000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = OCRftCore;
+		};
+		900000010000000000000003 /* OCRftCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 900000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = OCRftCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 800000010000000000000001 /* Project object */;
+}
