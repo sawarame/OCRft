@@ -1,0 +1,335 @@
+import AppKit
+import SwiftUI
+
+/// キー入力を受け取れるフローティングドロワー用のカスタム NSPanel サブクラス
+final class FloatingDrawerPanel: NSPanel {
+    /// キーウィンドウになれるよう true を返す
+    /// - Returns: 常に true
+    override var canBecomeKey: Bool { true }
+
+    /// メインウィンドウになれるよう true を返す
+    /// - Returns: 常に true
+    override var canBecomeMain: Bool { true }
+}
+
+/// メニューバー常駐アイコン（NSStatusItem）とフローティング NSPanel の表示・キーボード操作を制御するコントローラ
+@MainActor
+final class PanelWindowController: NSObject, NSWindowDelegate {
+    /// パネルの標準サイズ（横幅 440px、高さ 640px）
+    private static let panelSize = NSSize(width: 440, height: 640)
+
+    /// ドロワー画面の ViewModel
+    let viewModel: OCRDrawerViewModel
+    /// メニューバー常駐アイテム
+    private var statusItem: NSStatusItem?
+    /// フローティングパネル本体
+    private var panel: FloatingDrawerPanel?
+    /// キーボードショートカット用のローカルイベントモニター
+    private var keyEventMonitor: Any?
+
+    /// PanelWindowController を初期化する
+    /// - Parameter viewModel: 使用する OCRDrawerViewModel
+    /// - Returns: 初期化された PanelWindowController インスタンス
+    init(viewModel: OCRDrawerViewModel = OCRDrawerViewModel()) {
+        self.viewModel = viewModel
+        super.init()
+        setupStatusItem()
+        setupPanel()
+        installKeyEventMonitor()
+    }
+
+    /// メニューバー常駐アイコン（NSStatusItem）をセットアップする
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            let image = NSImage(
+                systemSymbolName: "doc.text.viewfinder",
+                accessibilityDescription: "OCRft"
+            )
+            image?.isTemplate = true
+            button.image = image
+            button.toolTip = "OCRft（クリックで開閉 / 右クリックでメニュー）"
+            button.target = self
+            button.action = #selector(handleStatusItemClick(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        statusItem = item
+    }
+
+    /// フローティング NSPanel とホストする DrawerView を初期化する
+    private func setupPanel() {
+        let contentRect = NSRect(origin: .zero, size: Self.panelSize)
+        let styleMask: NSWindow.StyleMask = [
+            .titled,
+            .closable,
+            .utilityWindow
+        ]
+        let drawerPanel = FloatingDrawerPanel(
+            contentRect: contentRect,
+            styleMask: styleMask,
+            backing: .buffered,
+            defer: false
+        )
+        drawerPanel.title = "OCRft"
+        drawerPanel.titleVisibility = .hidden
+        drawerPanel.titlebarAppearsTransparent = true
+        drawerPanel.isFloatingPanel = true
+        drawerPanel.level = .floating
+        drawerPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        drawerPanel.isReleasedWhenClosed = false
+        drawerPanel.hidesOnDeactivate = false
+        drawerPanel.isMovableByWindowBackground = true
+        drawerPanel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        drawerPanel.standardWindowButton(.zoomButton)?.isHidden = true
+        drawerPanel.delegate = self
+
+        let rootView = DrawerView(
+            viewModel: viewModel,
+            onCopyAndClose: { [weak self] in
+                self?.copyAndClosePanel()
+            },
+            onOpenFile: { [weak self] in
+                self?.openFileDialog()
+            }
+        )
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.frame = contentRect
+        drawerPanel.contentView = hostingView
+
+        panel = drawerPanel
+    }
+
+    /// DrawerView 表示時のキーボードショートカットをローカルイベントモニターで捕捉する
+    private func installKeyEventMonitor() {
+        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let windowNumber = event.windowNumber
+            let keyCode = event.keyCode
+            let modifierFlags = event.modifierFlags
+            let characters = event.charactersIgnoringModifiers
+
+            let shouldConsume = MainActor.assumeIsolated {
+                self?.handleKeyDown(
+                    windowNumber: windowNumber,
+                    keyCode: keyCode,
+                    modifierFlags: modifierFlags,
+                    charactersIgnoringModifiers: characters
+                ) ?? false
+            }
+            return shouldConsume ? nil : event
+        }
+    }
+
+    /// ステータスアイテムのクリック（左クリック: 開閉トグル、右クリック: コンテキストメニュー）を処理する
+    /// - Parameter sender: クリック元オブジェクト
+    @objc private func handleStatusItemClick(_ sender: Any?) {
+        guard let event = NSApp.currentEvent else {
+            togglePanel()
+            return
+        }
+
+        if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            showStatusContextMenu()
+        } else {
+            togglePanel()
+        }
+    }
+
+    /// ステータスアイテム右クリック時のコンテキストメニューを表示する
+    private func showStatusContextMenu() {
+        guard let statusItem else { return }
+        let menu = NSMenu()
+
+        let toggleTitle = (panel?.isVisible == true) ? "OCRft を閉じる" : "OCRft を開く"
+        let toggleItem = NSMenuItem(
+            title: toggleTitle,
+            action: #selector(togglePanelAction),
+            keyEquivalent: ""
+        )
+        toggleItem.target = self
+        menu.addItem(toggleItem)
+
+        let openItem = NSMenuItem(
+            title: "画像ファイルを開く...",
+            action: #selector(openFileMenuAction),
+            keyEquivalent: "o"
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(
+            title: "OCRft を終了",
+            action: #selector(quitApplicationAction),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        // 次回の左クリックを通常アクションで受けるためメニュー参照を戻す
+        statusItem.menu = nil
+    }
+
+    /// メニュー項目からパネル開閉を行うアクション
+    @objc private func togglePanelAction() {
+        togglePanel()
+    }
+
+    /// メニュー項目から画像ファイル選択パネルを開くアクション
+    @objc private func openFileMenuAction() {
+        showPanel()
+        openFileDialog()
+    }
+
+    /// メニュー項目からアプリを終了するアクション
+    @objc private func quitApplicationAction() {
+        NSApp.terminate(nil)
+    }
+
+    /// パネルの表示・非表示をトグルする
+    func togglePanel() {
+        if panel?.isVisible == true {
+            hidePanel()
+        } else {
+            showPanel()
+        }
+    }
+
+    /// パネルをメニューバー直下または画面右端に配置して前面表示し、クリップボード自動解析を実行する
+    func showPanel() {
+        guard let panel else { return }
+        positionPanel(panel)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        // テキスト編集中ではない初期状態にして Return での Copy & Close を即座に使えるようにする
+        panel.makeFirstResponder(nil)
+        viewModel.handlePanelPresented()
+    }
+
+    /// パネルを非表示にする
+    func hidePanel() {
+        panel?.orderOut(nil)
+    }
+
+    /// 現在の出力テキストをクリップボードへコピーし、成功時にパネルを閉じる
+    func copyAndClosePanel() {
+        if viewModel.copyCurrentText() {
+            hidePanel()
+        }
+    }
+
+    /// 画像ファイル選択用の NSOpenPanel を表示する
+    func openFileDialog() {
+        viewModel.openFilePanel(relativeTo: panel)
+    }
+
+    /// パネルをステータスアイテム直下（取得できない場合は画面右端）に配置する
+    /// - Parameter panel: 配置対象の NSPanel
+    private func positionPanel(_ panel: NSPanel) {
+        let size = Self.panelSize
+        let margin: CGFloat = 12
+
+        // ステータスアイテムのスクリーン座標を基準に配置を試みる
+        if let button = statusItem?.button,
+           let buttonWindow = button.window {
+            let buttonRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+            let screen = buttonWindow.screen ?? NSScreen.main
+            let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+            var originX = buttonRect.midX - size.width / 2.0
+            originX = min(originX, visibleFrame.maxX - size.width - margin)
+            originX = max(originX, visibleFrame.minX + margin)
+
+            var originY = buttonRect.minY - size.height - 6
+            originY = max(originY, visibleFrame.minY + margin)
+
+            panel.setFrame(NSRect(origin: NSPoint(x: originX, y: originY), size: size), display: true)
+            return
+        }
+
+        // フォールバック: アクティブ画面の右端に配置する
+        let visibleFrame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let originX = visibleFrame.maxX - size.width - margin
+        let originY = visibleFrame.maxY - size.height - margin
+        panel.setFrame(NSRect(origin: NSPoint(x: originX, y: originY), size: size), display: true)
+    }
+
+    /// パネル表示中のキーボードイベントを要件どおりにハンドリングする
+    /// - Parameter windowNumber: イベント発生元のウィンドウ番号
+    /// - Parameter keyCode: 押下されたキーコード
+    /// - Parameter modifierFlags: 押下された修飾キーフラグ
+    /// - Parameter charactersIgnoringModifiers: 修飾キーを除いた文字
+    /// - Returns: イベントを消費する場合は true、通常処理へ流す場合は false
+    private func handleKeyDown(
+        windowNumber: Int,
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        charactersIgnoringModifiers: String?
+    ) -> Bool {
+        guard let panel, panel.isVisible, windowNumber == panel.windowNumber else {
+            return false
+        }
+
+        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let chars = charactersIgnoringModifiers?.lowercased() ?? ""
+
+        // Escape: パネルを閉じる
+        if keyCode == 53 {
+            hidePanel()
+            return true
+        }
+
+        let isReturnKey = (keyCode == 36 || keyCode == 76)
+        let isEditingText = panel.firstResponder is NSTextView
+
+        // Cmd + Enter: テキスト編集中でもコピー＆閉じる
+        if isReturnKey && flags.contains(.command) {
+            copyAndClosePanel()
+            return true
+        }
+
+        // Return 単体: テキスト編集中以外のみコピー＆閉じる
+        if isReturnKey && flags.intersection([.command, .option, .control, .shift]).isEmpty && !isEditingText {
+            copyAndClosePanel()
+            return true
+        }
+
+        // Command 単体修飾キーのショートカット群
+        let commandOnly = flags.intersection([.command, .option, .control]) == .command && !flags.contains(.shift)
+        if commandOnly {
+            switch chars {
+            case "1":
+                viewModel.selectFormat(.markdown)
+                return true
+            case "2":
+                viewModel.selectFormat(.html)
+                return true
+            case "3":
+                viewModel.selectFormat(.plainText)
+                return true
+            case "o":
+                openFileDialog()
+                return true
+            case "v":
+                // クリップボードに画像があれば再解析を実行する
+                if viewModel.clipboardHasImage() {
+                    viewModel.pasteFromClipboard()
+                    return true
+                }
+                // TextEditor 編集中にテキストを貼る場合は通常のペーストを通す
+                if isEditingText {
+                    return false
+                }
+                viewModel.pasteFromClipboard()
+                return true
+            default:
+                break
+            }
+        }
+
+        return false
+    }
+}
