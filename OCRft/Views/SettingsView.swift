@@ -27,7 +27,7 @@ struct SettingsView: View {
             Spacer(minLength: 0)
         }
         .padding(20)
-        .frame(width: 460, height: 390, alignment: .topLeading)
+        .frame(width: 460, height: 470, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -154,15 +154,15 @@ struct SettingsView: View {
         }
     }
 
-    /// 画面端ドロップタブ機能の有効化および表示位置を設定するセクション
-    /// - Returns: 画面端ドロップタブ設定セクションビュー
+    /// 画面端ドロップタブおよびクリップボード起動タブ機能の有効化・表示位置を設定するセクション
+    /// - Returns: 画面端タブ設定セクションビュー
     private var dropTabSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("画面端ドロップタブ")
+                Text("画面端タブ")
                     .font(.headline)
 
-                Text("Finder やブラウザから画像をドラッグし始めると、画面端にドロップタブを表示し、そのままドロップして OCR 解析を開始します。")
+                Text("他アプリでの画像ドラッグ開始時や、スクリーンショット等の画像コピー検知時に画面端へタブを表示します。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -172,10 +172,21 @@ struct SettingsView: View {
                 .toggleStyle(.switch)
                 .font(.callout)
 
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("クリップボード画像検知時に画面端タブを表示", isOn: $dropTabSettingsManager.isClipboardTabEnabled)
+                    .toggleStyle(.switch)
+                    .font(.callout)
+
+                Text("⌘⌃⇧4 での画面キャプチャや画像のコピーを検知すると、起動タブを 5 秒間表示し、クリックで OCR 解析を開始します。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack(spacing: 12) {
                 Text("表示位置")
                     .font(.callout)
-                    .foregroundStyle(dropTabSettingsManager.isEnabled ? Color.primary : Color.secondary)
+                    .foregroundStyle(dropTabSettingsManager.isAnyTabFeatureEnabled ? Color.primary : Color.secondary)
 
                 Spacer()
 
@@ -187,7 +198,7 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 150)
-                .disabled(!dropTabSettingsManager.isEnabled)
+                .disabled(!dropTabSettingsManager.isAnyTabFeatureEnabled)
             }
         }
     }

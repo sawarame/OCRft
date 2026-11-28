@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// 設定ウィンドウの標準サイズ
-    private static let windowSize = NSSize(width: 460, height: 390)
+    private static let windowSize = NSSize(width: 460, height: 470)
 
     /// グローバルショートカット管理マネージャ
     private let hotKeyManager: HotKeyManager

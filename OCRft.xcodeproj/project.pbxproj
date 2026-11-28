@@ -30,6 +30,7 @@
 		100000010000000000000021 /* GlobalDragMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000023 /* GlobalDragMonitor.swift */; };
 		100000010000000000000022 /* DropTabWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000024 /* DropTabWindowController.swift */; };
 		100000010000000000000023 /* DropTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000025 /* DropTabView.swift */; };
+		100000010000000000000024 /* ClipboardImageMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000026 /* ClipboardImageMonitor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -68,6 +69,7 @@
 		200000010000000000000023 /* GlobalDragMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalDragMonitor.swift; sourceTree = "<group>"; };
 		200000010000000000000024 /* DropTabWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropTabWindowController.swift; sourceTree = "<group>"; };
 		200000010000000000000025 /* DropTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropTabView.swift; sourceTree = "<group>"; };
+		200000010000000000000026 /* ClipboardImageMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardImageMonitor.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -132,6 +134,7 @@
 		400000010000000000000005 /* System */ = {
 			isa = PBXGroup;
 			children = (
+				200000010000000000000026 /* ClipboardImageMonitor.swift */,
 				200000010000000000000003 /* ClipboardService.swift */,
 				200000010000000000000021 /* DropTabLayoutCalculator.swift */,
 				200000010000000000000020 /* DropTabSettings.swift */,
@@ -297,6 +300,7 @@
 				100000010000000000000021 /* GlobalDragMonitor.swift in Sources */,
 				100000010000000000000022 /* DropTabWindowController.swift in Sources */,
 				100000010000000000000023 /* DropTabView.swift in Sources */,
+				100000010000000000000024 /* ClipboardImageMonitor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

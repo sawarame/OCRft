@@ -36,43 +36,47 @@ final class ClipboardService {
         readImage() != nil
     }
 
-    /// クリップボードから画像（PNG / TIFF / NSImage / 画像ファイル URL）を読み取る
+    /// クリップボードから画像（ローカル画像ファイル URL / PNG / TIFF / JPEG / WebP / NSImage）を読み取る
     /// - Returns: 読み取りに成功した場合は ClipboardImagePayload、画像が存在しない場合は nil
     func readImage() -> ClipboardImagePayload? {
         let changeCount = pasteboard.changeCount
 
-        // 1. PNG または TIFF の生データを優先的に取得する
-        let directTypes: [NSPasteboard.PasteboardType] = [
-            .png,
-            .tiff,
-            NSPasteboard.PasteboardType("public.jpeg"),
-            NSPasteboard.PasteboardType("org.webmproject.webp")
-        ]
-        for type in directTypes {
-            if let data = pasteboard.data(forType: type),
-               let image = NSImage(data: data) {
-                return ClipboardImagePayload(image: image, imageData: data, changeCount: changeCount)
-            }
-        }
-
-        // 2. NSImage オブジェクトとして読み取り、TIFF 表現を取得する
-        if let objects = pasteboard.readObjects(forClasses: [NSImage.self], options: nil),
-           let image = objects.first as? NSImage,
-           let tiffData = image.tiffRepresentation {
-            return ClipboardImagePayload(image: image, imageData: tiffData, changeCount: changeCount)
-        }
-
-        // 3. Finder からコピーされた画像ファイル URL に対応する
-        let fileOptions: [NSPasteboard.ReadingOptionKey: Any] = [
-            .urlReadingFileURLsOnly: true
-        ]
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: fileOptions) as? [URL] {
-            for url in urls {
+        // 1. Finder 等からコピーされたローカルファイル URL がある場合は実ファイル本体を優先して検証・読み込む
+        //    （非画像ファイルのアイコン TIFF 誤読み取りおよび画像ファイルの低解像度アイコン読み込みを防ぐ）
+        let localFileURLs = ClipboardImageMonitor.extractLocalFileURLs(from: pasteboard)
+        if !localFileURLs.isEmpty {
+            for url in localFileURLs where ImageDropPayloadExtractor.isImageFileURL(url) {
                 if let data = try? Data(contentsOf: url),
                    let image = NSImage(data: data) {
                     return ClipboardImagePayload(image: image, imageData: data, changeCount: changeCount)
                 }
             }
+            return nil
+        }
+
+        // 2. PNG・TIFF・JPEG・WebP 等の生画像データを優先的に取得する
+        let directTypes: [NSPasteboard.PasteboardType] = [
+            .png,
+            .tiff,
+            NSPasteboard.PasteboardType("public.jpeg"),
+            NSPasteboard.PasteboardType("org.webmproject.webp"),
+            NSPasteboard.PasteboardType("public.heic"),
+            NSPasteboard.PasteboardType("com.compuserve.gif"),
+            NSPasteboard.PasteboardType("com.microsoft.bmp")
+        ]
+        for type in directTypes {
+            if let data = pasteboard.data(forType: type),
+               !data.isEmpty,
+               let image = NSImage(data: data) {
+                return ClipboardImagePayload(image: image, imageData: data, changeCount: changeCount)
+            }
+        }
+
+        // 3. NSImage オブジェクトとして読み取り、TIFF 表現を取得する
+        if let objects = pasteboard.readObjects(forClasses: [NSImage.self], options: nil),
+           let image = objects.first as? NSImage,
+           let tiffData = image.tiffRepresentation {
+            return ClipboardImagePayload(image: image, imageData: tiffData, changeCount: changeCount)
         }
 
         return nil

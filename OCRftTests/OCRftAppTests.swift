@@ -736,6 +736,303 @@ final class OCRftAppTests: XCTestCase {
         XCTAssertGreaterThan(appIconImage.size.height, 0)
     }
 
+    /// ClipboardImageMonitor の初回スキップ・画像コピー検知・テキスト無視・Finder 非画像ファイル除外・抑制制御を検証する
+    func testClipboardImageMonitorDetectionAndFiltering() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OCRftClipboardMonitorTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let pdfFile = tempDir.appendingPathComponent("spec.pdf")
+        let folderURL = tempDir.appendingPathComponent("subfolder", isDirectory: true)
+        let pngFile = tempDir.appendingPathComponent("capture.png")
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        try Data("%PDF-1.4".utf8).write(to: pdfFile)
+        try makeMinimalPNGData().write(to: pngFile)
+
+        // 監視開始前からクリップボードに画像を入れておく
+        let pngData = try makeMinimalPNGData()
+        pasteboard.clearContents()
+        pasteboard.setData(pngData, forType: .png)
+
+        let monitor = ClipboardImageMonitor(pasteboard: pasteboard, pollInterval: 60.0)
+        var detectedEvents: [(NSPoint, Int)] = []
+
+        monitor.shouldSuppressNotification = { false }
+        monitor.onClipboardImageDetected = { location, changeCount in
+            detectedEvents.append((location, changeCount))
+        }
+
+        monitor.start()
+        defer { monitor.stop() }
+
+        // 1. 開始前から存在していた既存画像には反応しないこと
+        XCTAssertFalse(monitor.pollPasteboard(cursorLocation: NSPoint(x: 100, y: 200)))
+        XCTAssertTrue(detectedEvents.isEmpty)
+
+        // 2. 新規 PNG 画像コピー（⌘⌃⇧4 相当）で検知され、同一 changeCount では重複発火しないこと
+        pasteboard.clearContents()
+        pasteboard.setData(pngData, forType: .png)
+        let pngChangeCount = pasteboard.changeCount
+        XCTAssertTrue(monitor.pollPasteboard(cursorLocation: NSPoint(x: 300, y: 400)))
+        XCTAssertEqual(detectedEvents.count, 1)
+        XCTAssertEqual(detectedEvents[0].0, NSPoint(x: 300, y: 400))
+        XCTAssertEqual(detectedEvents[0].1, pngChangeCount)
+        XCTAssertFalse(monitor.pollPasteboard(cursorLocation: NSPoint(x: 300, y: 400)))
+        XCTAssertEqual(detectedEvents.count, 1)
+
+        // 3. テキストコピーでは発火しないこと
+        pasteboard.clearContents()
+        pasteboard.setString("コピーしたテキスト", forType: .string)
+        XCTAssertFalse(monitor.pollPasteboard(cursorLocation: NSPoint(x: 300, y: 400)))
+        XCTAssertEqual(detectedEvents.count, 1)
+
+        // 4. Finder で非画像ファイル（PDF / フォルダ）をコピーしアイコン TIFF が付随していても発火しないこと
+        let iconTIFF = try XCTUnwrap(NSImage(data: pngData)?.tiffRepresentation)
+        let pdfItem = NSPasteboardItem()
+        pdfItem.setString(pdfFile.absoluteString, forType: .fileURL)
+        pdfItem.setData(iconTIFF, forType: .tiff)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([pdfItem])
+        XCTAssertFalse(ClipboardImageMonitor.containsEligibleImage(in: pasteboard))
+        XCTAssertFalse(monitor.pollPasteboard(cursorLocation: NSPoint(x: 300, y: 400)))
+        XCTAssertEqual(detectedEvents.count, 1)
+
+        let folderItem = NSPasteboardItem()
+        folderItem.setString(folderURL.absoluteString, forType: .fileURL)
+        folderItem.setData(iconTIFF, forType: .tiff)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([folderItem])
+        XCTAssertFalse(ClipboardImageMonitor.containsEligibleImage(in: pasteboard))
+        XCTAssertFalse(monitor.pollPasteboard(cursorLocation: NSPoint(x: 300, y: 400)))
+
+        // 5. Finder で画像ファイルをコピーした場合は検知されること
+        let imageFileItem = NSPasteboardItem()
+        imageFileItem.setString(pngFile.absoluteString, forType: .fileURL)
+        imageFileItem.setData(iconTIFF, forType: .tiff)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([imageFileItem])
+        XCTAssertTrue(ClipboardImageMonitor.containsEligibleImage(in: pasteboard))
+        XCTAssertTrue(monitor.pollPasteboard(cursorLocation: NSPoint(x: 450, y: 500)))
+        XCTAssertEqual(detectedEvents.count, 2)
+
+        // 6. 抑制状態（ドロワー表示中・ドラッグセッション中）では発火せず、解除後も過去コピーに遡って発火しないこと
+        monitor.shouldSuppressNotification = { true }
+        pasteboard.clearContents()
+        pasteboard.setData(pngData, forType: .png)
+        XCTAssertFalse(monitor.pollPasteboard(cursorLocation: NSPoint(x: 500, y: 500)))
+        XCTAssertEqual(detectedEvents.count, 2)
+
+        monitor.shouldSuppressNotification = { false }
+        XCTAssertFalse(monitor.pollPasteboard(cursorLocation: NSPoint(x: 500, y: 500)))
+        XCTAssertEqual(detectedEvents.count, 2)
+
+        // 7. 停止中にコピーされた画像は再開時に誤反応しないこと
+        monitor.stop()
+        XCTAssertFalse(monitor.isMonitoring)
+        pasteboard.clearContents()
+        pasteboard.setData(pngData, forType: .png)
+        XCTAssertFalse(monitor.pollPasteboard(cursorLocation: NSPoint(x: 500, y: 500)))
+
+        monitor.start()
+        XCTAssertTrue(monitor.isMonitoring)
+        XCTAssertFalse(monitor.pollPasteboard(cursorLocation: NSPoint(x: 500, y: 500)))
+        XCTAssertEqual(detectedEvents.count, 2)
+    }
+
+    /// ClipboardService.readImage() が Finder の非画像ファイル付随アイコンを除外し、画像ファイル本体を優先読込することを検証する
+    func testClipboardServiceFileURLHandlingAndIconExclusion() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OCRftClipboardServiceTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let pdfFile = tempDir.appendingPathComponent("document.pdf")
+        let pngFile = tempDir.appendingPathComponent("real.png")
+        let realPNGData = try makeMinimalPNGData()
+        let iconTIFF = try XCTUnwrap(NSImage(data: realPNGData)?.tiffRepresentation)
+        try Data("%PDF-1.4".utf8).write(to: pdfFile)
+        try realPNGData.write(to: pngFile)
+
+        let service = ClipboardService(pasteboard: pasteboard)
+
+        // 非画像ファイル URL + アイコン TIFF では nil を返すこと
+        let pdfItem = NSPasteboardItem()
+        pdfItem.setString(pdfFile.absoluteString, forType: .fileURL)
+        pdfItem.setData(iconTIFF, forType: .tiff)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([pdfItem])
+        XCTAssertNil(service.readImage())
+
+        // 画像ファイル URL + アイコン TIFF では実ファイルの PNG データを読み込むこと
+        let pngItem = NSPasteboardItem()
+        pngItem.setString(pngFile.absoluteString, forType: .fileURL)
+        pngItem.setData(iconTIFF, forType: .tiff)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([pngItem])
+        let loadedFromFile = try XCTUnwrap(service.readImage())
+        XCTAssertEqual(loadedFromFile.imageData, realPNGData)
+
+        // 直接の画像バイナリ（スクリーンショット相当）はそのまま読み込めること
+        pasteboard.clearContents()
+        pasteboard.setData(realPNGData, forType: .png)
+        let loadedDirect = try XCTUnwrap(service.readImage())
+        XCTAssertEqual(loadedDirect.imageData, realPNGData)
+    }
+
+    /// クリップボード起動タブ設定の既定値・永続化・左右位置ピッカー有効判定（isAnyTabFeatureEnabled）を検証する
+    func testClipboardTabSettingsPersistenceAndCombinedEnablement() throws {
+        let suiteName = "com.sawarame.OCRftTests.clipboardTabSettings.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = DropTabSettingsStore(userDefaults: defaults)
+        let manager = DropTabSettingsManager(store: store)
+
+        // 既定値は両方 ON・右端
+        XCTAssertTrue(manager.isEnabled)
+        XCTAssertTrue(manager.isClipboardTabEnabled)
+        XCTAssertTrue(manager.isAnyTabFeatureEnabled)
+
+        var notified: [DropTabSettings] = []
+        manager.onSettingsChanged = { settings in
+            notified.append(settings)
+        }
+
+        // ドロップタブのみ OFF にしてもクリップボード起動タブが ON なら表示位置操作は有効のまま
+        manager.isEnabled = false
+        XCTAssertTrue(manager.isAnyTabFeatureEnabled)
+        manager.edge = .left
+        XCTAssertEqual(
+            store.loadSettings(),
+            DropTabSettings(isEnabled: false, isClipboardTabEnabled: true, edge: .left)
+        )
+
+        // 両方 OFF で isAnyTabFeatureEnabled が false になること
+        manager.isClipboardTabEnabled = false
+        XCTAssertFalse(manager.isAnyTabFeatureEnabled)
+        XCTAssertEqual(
+            DropTabSettingsStore(userDefaults: defaults).loadSettings(),
+            DropTabSettings(isEnabled: false, isClipboardTabEnabled: false, edge: .left)
+        )
+
+        // 再有効化すると即時通知・永続化され isAnyTabFeatureEnabled が true へ戻ること
+        manager.isClipboardTabEnabled = true
+        XCTAssertTrue(manager.isAnyTabFeatureEnabled)
+        XCTAssertEqual(notified.count, 4)
+        XCTAssertEqual(
+            notified.last,
+            DropTabSettings(isEnabled: false, isClipboardTabEnabled: true, edge: .left)
+        )
+    }
+
+    /// DropTabWindowController のクリップボード起動タブ表示・自動非表示タイマー・ホバー一時停止・クリック通知・ドラッグ移行を検証する
+    func testDropTabControllerClipboardPromptLifecycleTimerHoverClickAndDragTransition() async throws {
+        let controller = DropTabWindowController(autoHideDuration: 0.12)
+        defer { controller.cleanup() }
+
+        var clickedContexts: [ClipboardTabClickContext] = []
+        controller.onClipboardTabClicked = { context in
+            clickedContexts.append(context)
+        }
+
+        // 1. クリップボード起動タブ表示で .clipboardPrompt モードになりタイマーが開始されること
+        controller.showClipboardTab(at: NSPoint(x: 200, y: 200), edge: .right)
+        XCTAssertTrue(controller.isTabVisible)
+        XCTAssertEqual(controller.currentMode, .clipboardPrompt)
+        XCTAssertTrue(controller.hasActiveAutoHideTimer)
+
+        // 2. ホバー中はタイマーが一時停止し、autoHideDuration を超えても非表示にならないこと
+        controller.handlePointerHoverChanged(true)
+        XCTAssertTrue(controller.isPointerHovering)
+        XCTAssertFalse(controller.hasActiveAutoHideTimer)
+
+        try await Task.sleep(nanoseconds: 180_000_000)
+        XCTAssertTrue(controller.isTabVisible)
+
+        // 3. ホバー解除でタイマーが再開され、自動非表示になること
+        controller.handlePointerHoverChanged(false)
+        XCTAssertFalse(controller.isPointerHovering)
+        XCTAssertTrue(controller.hasActiveAutoHideTimer)
+
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertFalse(controller.isTabVisible)
+        XCTAssertFalse(controller.hasActiveAutoHideTimer)
+
+        // 4. 再表示後のクリックで即座に閉じてクリックコンテキストが通知されること
+        controller.showClipboardTab(at: NSPoint(x: 200, y: 200), edge: .left)
+        XCTAssertTrue(controller.isTabVisible)
+        controller.handleClipboardTabClick()
+        XCTAssertFalse(controller.isTabVisible)
+        XCTAssertFalse(controller.hasActiveAutoHideTimer)
+        XCTAssertEqual(clickedContexts.count, 1)
+        XCTAssertEqual(clickedContexts[0].edge, .left)
+
+        // 5. クリップボード起動タブ表示中にドラッグ開始するとタイマー解除のうえ .dragDrop モードへ移行すること
+        controller.showClipboardTab(at: NSPoint(x: 200, y: 200), edge: .right)
+        XCTAssertEqual(controller.currentMode, .clipboardPrompt)
+        XCTAssertTrue(controller.hasActiveAutoHideTimer)
+
+        controller.showTab(at: NSPoint(x: 200, y: 200), edge: .right)
+        XCTAssertTrue(controller.isTabVisible)
+        XCTAssertEqual(controller.currentMode, .dragDrop)
+        XCTAssertFalse(controller.hasActiveAutoHideTimer)
+
+        // ドラッグタブ表示中はクリップボード起動タブ要求や hideClipboardTabIfVisible で上書き・非表示されないこと
+        controller.showClipboardTab(at: NSPoint(x: 200, y: 200), edge: .left)
+        XCTAssertEqual(controller.currentMode, .dragDrop)
+        controller.hideClipboardTabIfVisible(animated: false)
+        XCTAssertTrue(controller.isTabVisible)
+
+        // ドラッグタブ終了で正しく非表示になること
+        controller.hideDragDropTabIfVisible(animated: false)
+        XCTAssertFalse(controller.isTabVisible)
+    }
+
+    /// 同一 changeCount を一度解析済みでも、クリップボード起動タブクリック相当の操作で明示的に再解析・表示されることを検証する
+    func testClipboardTabClickReanalyzesSameChangeCount() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let clipboardPNG = try makeMinimalPNGData()
+        pasteboard.clearContents()
+        pasteboard.setData(clipboardPNG, forType: .png)
+
+        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        let controller = PanelWindowController(viewModel: viewModel)
+        defer {
+            controller.hidePanel()
+            controller.cleanup()
+        }
+
+        // 一度自動解析を実行して lastAnalyzedChangeCount を記録した後、画像をクリアする
+        viewModel.handlePanelPresented()
+        XCTAssertNotNil(viewModel.previewImage)
+        viewModel.clearCurrentImage()
+        XCTAssertNil(viewModel.previewImage)
+
+        // 同じ changeCount のまま通常自動解析だけでは再解析されないが、
+        // クリップボード起動タブクリック相当のフローでは明示的に画像が読み込まれて解析開始されること
+        let visibleFrame = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let tabFrame = NSRect(x: 1362, y: 372, width: 78, height: 156)
+        controller.showPanel(
+            atEdge: .right,
+            anchorTabFrame: tabFrame,
+            screenVisibleFrame: visibleFrame,
+            skipClipboardAutoAnalysis: true
+        )
+        viewModel.pasteFromClipboard()
+
+        XCTAssertTrue(controller.isPanelVisible)
+        XCTAssertNotNil(viewModel.previewImage)
+    }
+
     /// 単体テスト用に 4x4 ピクセルの有効な PNG 画像バイナリを生成する
     /// - Returns: PNG 形式のバイナリデータ
     private func makeMinimalPNGData() throws -> Data {
