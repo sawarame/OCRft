@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import OCRftCore
+import WebKit
 import XCTest
 @testable import OCRft
 
@@ -1336,6 +1337,156 @@ final class OCRftAppTests: XCTestCase {
             defer { cleanupLanguage() }
             XCTAssertEqual(languageManager.localizedString("drawer.help.close"), expectedText)
         }
+    }
+
+    /// 出力テキストエリアの編集／プレビュー表示モードの初期状態・フォーマット切替遷移・プレビュー中コピー挙動を検証する
+    func testOutputViewModeTransitionsAndCopyInPreviewMode() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        let doc = StructuredDocument(
+            structureType: .table,
+            markdown: "| A | B |\n| --- | --- |\n| 1 | 2 |",
+            html: "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>",
+            plainText: "A\tB\n1\t2",
+            blocks: [],
+            metadata: DetectionMetadata(
+                blockCount: 4,
+                lineCount: 2,
+                tableCount: 1,
+                primaryTableRowCount: 2,
+                primaryTableColumnCount: 2
+            )
+        )
+        viewModel.document = doc
+        viewModel.editableText = doc.markdown
+
+        // 初期状態は編集（ソース）表示で Markdown のプレビューに対応していること
+        XCTAssertEqual(viewModel.selectedFormat, .markdown)
+        XCTAssertEqual(viewModel.outputViewMode, .source)
+        XCTAssertTrue(viewModel.supportsPreview)
+        XCTAssertFalse(viewModel.isShowingPreview)
+
+        // 手編集後にプレビューへ切り替え、コピー時は元のソース文字列がクリップボードへコピーされること
+        let editedMarkdown = "## 手編集タイトル\n\n| A | B |\n| --- | --- |\n| 1 | 2 |"
+        viewModel.editableText = editedMarkdown
+        viewModel.selectOutputViewMode(.preview)
+        XCTAssertEqual(viewModel.outputViewMode, .preview)
+        XCTAssertTrue(viewModel.isShowingPreview)
+        XCTAssertTrue(viewModel.copyCurrentText())
+        XCTAssertEqual(pasteboard.string(forType: .string), editedMarkdown)
+
+        // Markdown → HTML 切替時はプレビューモードが維持され、HTML ソースがコピー可能であること
+        viewModel.selectFormat(.html)
+        XCTAssertEqual(viewModel.selectedFormat, .html)
+        XCTAssertTrue(viewModel.supportsPreview)
+        XCTAssertEqual(viewModel.outputViewMode, .preview)
+        XCTAssertTrue(viewModel.isShowingPreview)
+        XCTAssertEqual(viewModel.editableText, doc.html)
+        XCTAssertTrue(viewModel.copyCurrentText())
+        XCTAssertEqual(pasteboard.string(forType: .string), doc.html)
+
+        // HTML → Markdown 切替時もプレビューモードが維持されること
+        viewModel.selectFormat(.markdown)
+        XCTAssertEqual(viewModel.outputViewMode, .preview)
+        XCTAssertTrue(viewModel.isShowingPreview)
+
+        // Text 形式へ切り替えると自動的にソース編集表示へ戻り、プレビュー不可になること
+        viewModel.selectFormat(.plainText)
+        XCTAssertFalse(viewModel.supportsPreview)
+        XCTAssertEqual(viewModel.outputViewMode, .source)
+        XCTAssertFalse(viewModel.isShowingPreview)
+
+        // Text 形式のままプレビュー切替を試みてもソース編集表示が強制されること
+        viewModel.selectOutputViewMode(.preview)
+        XCTAssertEqual(viewModel.outputViewMode, .source)
+        XCTAssertFalse(viewModel.isShowingPreview)
+
+        // Text から Markdown へ戻した際も編集表示のままであること
+        viewModel.selectFormat(.markdown)
+        XCTAssertTrue(viewModel.supportsPreview)
+        XCTAssertEqual(viewModel.outputViewMode, .source)
+        XCTAssertFalse(viewModel.isShowingPreview)
+    }
+
+    /// RenderedPreviewView の WKWebView 設定（JS 無効）・ナビゲーション遮断ポリシー・パネルサイズ維持を検証する
+    func testRenderedPreviewViewSecurityConfigurationAndPanelLayout() throws {
+        let coordinator = RenderedPreviewView.Coordinator()
+        let webView = RenderedPreviewView.makeConfiguredWebView(
+            navigationDelegate: coordinator,
+            uiDelegate: coordinator
+        )
+
+        // JavaScript 実行が無効化されていること
+        XCTAssertFalse(webView.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+
+        // 初期ローカル HTML ロード（about:blank / .other）のみ許可し、外部遷移やリンククリックを遮断すること
+        XCTAssertEqual(
+            RenderedPreviewView.Coordinator.navigationPolicy(
+                for: .other,
+                url: URL(string: "about:blank")
+            ),
+            .allow
+        )
+        XCTAssertEqual(
+            RenderedPreviewView.Coordinator.navigationPolicy(
+                for: .linkActivated,
+                url: URL(string: "https://example.com")
+            ),
+            .cancel
+        )
+        XCTAssertEqual(
+            RenderedPreviewView.Coordinator.navigationPolicy(
+                for: .other,
+                url: URL(string: "https://example.com")
+            ),
+            .cancel
+        )
+        XCTAssertEqual(
+            RenderedPreviewView.Coordinator.navigationPolicy(
+                for: .linkActivated,
+                url: URL(string: "about:blank")
+            ),
+            .cancel
+        )
+
+        // 同一 HTML の重複ロードが抑止され、App Sandbox 下で WebContent がクラッシュせず didFinish まで描画完了すること
+        let finishedExpectation = expectation(description: "WKWebView がローカル HTML プレビューの描画を完了する")
+        var failureReason: String?
+        coordinator.onNavigationFinished = {
+            finishedExpectation.fulfill()
+        }
+        coordinator.onNavigationFailed = { reason in
+            failureReason = reason
+            finishedExpectation.fulfill()
+        }
+
+        let sampleHTML = PreviewHTMLBuilder().buildDocument(
+            content: "## 見出し\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+            format: .markdown
+        )
+        coordinator.loadIfNeeded(sampleHTML, into: webView)
+        XCTAssertEqual(coordinator.lastLoadedHTML, sampleHTML)
+        wait(for: [finishedExpectation], timeout: 5.0)
+        XCTAssertNil(failureReason, "App Sandbox 下で WKWebView のロードが失敗・クラッシュしないこと")
+
+        // プレビュー表示モードに切り替えてもパネルサイズ（440x640）が膨張しないこと
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        viewModel.editableText = "| A | B |\n| --- | --- |\n| 1 | 2 |"
+        viewModel.selectOutputViewMode(.preview)
+
+        let controller = PanelWindowController(viewModel: viewModel)
+        defer {
+            controller.hidePanel()
+            controller.cleanup()
+        }
+        controller.showPanel()
+        let panel = try XCTUnwrap(controller.drawerPanel)
+        panel.layoutIfNeeded()
+        XCTAssertEqual(panel.frame.size, NSSize(width: 440, height: 640))
     }
 
     /// テスト間で UserDefaults が干渉しない独立した AppLanguageManager を生成するヘルパー

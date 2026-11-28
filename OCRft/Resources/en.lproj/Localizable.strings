@@ -21,6 +21,12 @@
 "drawer.help.settings" = "Settings (⌘,)";
 "drawer.help.close" = "Close (Esc)";
 "drawer.format.label" = "Output Format";
+"drawer.view_mode.label" = "View Mode";
+"drawer.view_mode.source" = "Edit";
+"drawer.view_mode.preview" = "Preview";
+"drawer.view_mode.source.help" = "Edit source text";
+"drawer.view_mode.preview.help" = "Preview rendered output";
+"drawer.preview.empty" = "Nothing to preview";
 "drawer.copy_and_close.button" = "Copy & Close (⏎)";
 "drawer.copy_and_close.help" = "Copy to clipboard and close panel (⏎ / ⌘⏎)";
 

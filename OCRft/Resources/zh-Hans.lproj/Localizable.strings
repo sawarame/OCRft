@@ -21,6 +21,12 @@
 "drawer.help.settings" = "设置 (⌘,)";
 "drawer.help.close" = "关闭 (Esc)";
 "drawer.format.label" = "输出格式";
+"drawer.view_mode.label" = "显示模式";
+"drawer.view_mode.source" = "编辑";
+"drawer.view_mode.preview" = "预览";
+"drawer.view_mode.source.help" = "编辑源文本";
+"drawer.view_mode.preview.help" = "预览渲染结果";
+"drawer.preview.empty" = "没有可预览的文本";
 "drawer.copy_and_close.button" = "复制并关闭 (⏎)";
 "drawer.copy_and_close.help" = "复制到剪贴板并关闭面板 (⏎ / ⌘⏎)";
 
