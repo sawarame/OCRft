@@ -11,6 +11,8 @@ struct DrawerView: View {
     let onCopyAndClose: () -> Void
     /// 画像ファイル選択ダイアログを開くコールバック
     let onOpenFile: () -> Void
+    /// 設定ウィンドウを開くコールバック
+    let onOpenSettings: () -> Void
 
     /// ドラッグ＆ドロップのホバー状態
     @State private var isDropTargeted: Bool = false
@@ -84,6 +86,14 @@ struct DrawerView: View {
             .buttonStyle(.borderless)
             .disabled(!viewModel.hasClearableContent)
             .help("現在の画像をクリア")
+
+            Button {
+                onOpenSettings()
+            } label: {
+                Image(systemName: "gearshape")
+            }
+            .buttonStyle(.borderless)
+            .help("設定 (⌘,)")
         }
     }
 
