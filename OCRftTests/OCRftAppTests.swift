@@ -722,6 +722,20 @@ final class OCRftAppTests: XCTestCase {
         XCTAssertEqual(viewModel.statusMessage, "ドロップ画像エラー")
     }
 
+    /// ビルド済みアプリバンドルに AppIcon が組み込まれ、有効なアプリケーションアイコンとして読み込めることを検証する
+    func testAppBundleIncludesAppIcon() throws {
+        let appBundle = Bundle.main
+        XCTAssertEqual(appBundle.object(forInfoDictionaryKey: "CFBundleIconName") as? String, "AppIcon")
+
+        let iconURL = appBundle.url(forResource: "AppIcon", withExtension: "icns")
+        XCTAssertNotNil(iconURL, "OCRft.app バンドル内に AppIcon.icns が生成されていること")
+
+        let appIconImage = try XCTUnwrap(appBundle.image(forResource: NSImage.Name("AppIcon")))
+        XCTAssertGreaterThan(appIconImage.representations.count, 0)
+        XCTAssertGreaterThan(appIconImage.size.width, 0)
+        XCTAssertGreaterThan(appIconImage.size.height, 0)
+    }
+
     /// 単体テスト用に 4x4 ピクセルの有効な PNG 画像バイナリを生成する
     /// - Returns: PNG 形式のバイナリデータ
     private func makeMinimalPNGData() throws -> Data {
