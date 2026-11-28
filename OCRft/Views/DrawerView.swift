@@ -17,14 +17,8 @@ struct DrawerView: View {
     /// ドラッグ＆ドロップのホバー状態
     @State private var isDropTargeted: Bool = false
 
-    /// ドロップを受け付ける UTType 一覧
-    private let supportedDropTypes: [UTType] = [
-        .fileURL,
-        .image,
-        .png,
-        .tiff,
-        .jpeg
-    ]
+    /// ドロップを受け付ける UTType 一覧（ドロップタブと共通定義を使用）
+    private let supportedDropTypes: [UTType] = ImageDropPayloadExtractor.supportedDropUTTypes
 
     /// ビューの本体を構築する
     /// - Returns: ヘッダー・画像プレビュー・出力フォーマット切替・コードプレビュー・フッターを備えたドロワー画面
@@ -176,45 +170,8 @@ struct DrawerView: View {
     /// - Parameter providers: ドロップされたアイテムプロバイダ配列
     /// - Returns: 読み込み処理を受け付けた場合は true
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first else { return false }
-
-        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                let resolvedURL: URL?
-                if let url = item as? URL {
-                    resolvedURL = url
-                } else if let data = item as? Data {
-                    resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
-                } else if let path = item as? String {
-                    resolvedURL = URL(string: path)
-                } else {
-                    resolvedURL = nil
-                }
-
-                guard let url = resolvedURL else { return }
-                Task { @MainActor in
-                    viewModel.loadImage(from: url)
-                }
-            }
-            return true
+        ImageDropPayloadExtractor.loadFirstImage(from: providers) { source in
+            viewModel.applyDroppedImageSource(source)
         }
-
-        let imageTypeIdentifiers = [
-            UTType.png.identifier,
-            UTType.tiff.identifier,
-            UTType.jpeg.identifier,
-            UTType.image.identifier
-        ]
-        for typeId in imageTypeIdentifiers where provider.hasItemConformingToTypeIdentifier(typeId) {
-            provider.loadDataRepresentation(forTypeIdentifier: typeId) { data, _ in
-                guard let data else { return }
-                Task { @MainActor in
-                    viewModel.loadImage(from: data)
-                }
-            }
-            return true
-        }
-
-        return false
     }
 }

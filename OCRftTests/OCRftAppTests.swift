@@ -356,4 +356,389 @@ final class OCRftAppTests: XCTestCase {
         XCTAssertNotNil(manager.feedbackMessage)
         XCTAssertEqual(store.loadShortcut(), .defaultShortcut)
     }
+
+    /// DropTabSettingsStore の未保存時既定値・保存/再読込・不正値フォールバックを検証する
+    func testDropTabSettingsStorePersistence() throws {
+        let suiteName = "com.sawarame.OCRftTests.dropTabStore.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = DropTabSettingsStore(userDefaults: defaults)
+
+        // 初回未保存時は既定値（有効 ON、右端）を返す
+        XCTAssertEqual(store.loadSettings(), DropTabSettings(isEnabled: true, edge: .right))
+
+        // 設定変更を保存し別インスタンスで復元できること
+        let custom = DropTabSettings(isEnabled: false, edge: .left)
+        store.saveSettings(custom)
+        XCTAssertEqual(DropTabSettingsStore(userDefaults: defaults).loadSettings(), custom)
+
+        // 不正な edge 文字列が書き込まれていた場合は既定の右端へ安全にフォールバックすること
+        defaults.set("invalid_edge", forKey: "\(DropTabSettingsStore.defaultKeyPrefix).edge")
+        let fallbackLoaded = DropTabSettingsStore(userDefaults: defaults).loadSettings()
+        XCTAssertFalse(fallbackLoaded.isEnabled)
+        XCTAssertEqual(fallbackLoaded.edge, .right)
+    }
+
+    /// DropTabSettingsManager の設定変更が永続化かつ即時コールバック通知されることを検証する
+    func testDropTabSettingsManagerImmediateNotificationAndPersistence() throws {
+        let suiteName = "com.sawarame.OCRftTests.dropTabManager.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = DropTabSettingsStore(userDefaults: defaults)
+        let manager = DropTabSettingsManager(store: store)
+
+        var notifiedSettings: [DropTabSettings] = []
+        manager.onSettingsChanged = { settings in
+            notifiedSettings.append(settings)
+        }
+
+        // 既定値と同値の再代入では重複通知しないこと
+        manager.isEnabled = true
+        manager.edge = .right
+        XCTAssertTrue(notifiedSettings.isEmpty)
+
+        // 表示位置を左端へ変更すると即座に保存・通知されること
+        manager.edge = .left
+        XCTAssertEqual(notifiedSettings.last, DropTabSettings(isEnabled: true, edge: .left))
+        XCTAssertEqual(store.loadSettings(), DropTabSettings(isEnabled: true, edge: .left))
+
+        // 無効化すると即座に保存・通知されること
+        manager.isEnabled = false
+        XCTAssertEqual(notifiedSettings.last, DropTabSettings(isEnabled: false, edge: .left))
+        XCTAssertEqual(store.loadSettings(), DropTabSettings(isEnabled: false, edge: .left))
+        XCTAssertEqual(notifiedSettings.count, 2)
+    }
+
+    /// タブの画面端表示/非表示フレーム・ドロップ後ドロワーのクランプ配置・マルチディスプレイ選択を検証する
+    func testDropTabLayoutCalculatorFramesAndMultiDisplaySelection() {
+        let primaryVisible = NSRect(x: 0, y: 40, width: 1440, height: 835)
+        let secondaryFull = NSRect(x: 1440, y: 0, width: 1920, height: 1080)
+        let secondaryVisible = NSRect(x: 1440, y: 0, width: 1920, height: 1055)
+        let screens = [
+            DisplayScreenMetrics(frame: NSRect(x: 0, y: 0, width: 1440, height: 900), visibleFrame: primaryVisible),
+            DisplayScreenMetrics(frame: secondaryFull, visibleFrame: secondaryVisible)
+        ]
+
+        // 外部ディスプレイ上にカーソルがある場合は外部ディスプレイの可視領域が選ばれること
+        let selectedSecondary = DropTabLayoutCalculator.selectVisibleFrame(
+            for: NSPoint(x: 2000, y: 500),
+            screens: screens,
+            fallbackVisibleFrame: primaryVisible
+        )
+        XCTAssertEqual(selectedSecondary, secondaryVisible)
+
+        // 範囲外座標の場合はフォールバック（NSScreen.main 相当）が選ばれること
+        let selectedFallback = DropTabLayoutCalculator.selectVisibleFrame(
+            for: NSPoint(x: -500, y: -500),
+            screens: screens,
+            fallbackVisibleFrame: primaryVisible
+        )
+        XCTAssertEqual(selectedFallback, primaryVisible)
+
+        // 右端タブの表示・非表示フレーム（垂直中央）を検証する
+        let tabSize = NSSize(width: 80, height: 160)
+        let rightFrames = DropTabLayoutCalculator.tabFrames(
+            for: .right,
+            visibleFrame: primaryVisible,
+            tabSize: tabSize
+        )
+        XCTAssertEqual(rightFrames.hiddenFrame.minX, primaryVisible.maxX)
+        XCTAssertEqual(rightFrames.visibleFrame.maxX, primaryVisible.maxX)
+        XCTAssertEqual(rightFrames.visibleFrame.midY, primaryVisible.midY, accuracy: 0.5)
+
+        // 左端タブの表示・非表示フレーム（垂直中央）を検証する
+        let leftFrames = DropTabLayoutCalculator.tabFrames(
+            for: .left,
+            visibleFrame: primaryVisible,
+            tabSize: tabSize
+        )
+        XCTAssertEqual(leftFrames.hiddenFrame.maxX, primaryVisible.minX)
+        XCTAssertEqual(leftFrames.visibleFrame.minX, primaryVisible.minX)
+        XCTAssertEqual(leftFrames.visibleFrame.midY, primaryVisible.midY, accuracy: 0.5)
+
+        // 右端ドロップ時のドロワー配置（画面右端余白付き・画面内に収まること）
+        let drawerSize = NSSize(width: 440, height: 640)
+        let rightDrawer = DropTabLayoutCalculator.drawerFrame(
+            for: .right,
+            anchorTabFrame: rightFrames.visibleFrame,
+            visibleFrame: primaryVisible,
+            drawerSize: drawerSize,
+            margin: 12
+        )
+        XCTAssertEqual(rightDrawer.maxX, primaryVisible.maxX - 12)
+        XCTAssertGreaterThanOrEqual(rightDrawer.minY, primaryVisible.minY + 12)
+        XCTAssertLessThanOrEqual(rightDrawer.maxY, primaryVisible.maxY - 12)
+
+        // 左端かつ極端な下端アンカーでも画面内余白へクランプされること
+        let extremeLowAnchor = NSRect(x: 0, y: 10, width: 80, height: 40)
+        let leftDrawer = DropTabLayoutCalculator.drawerFrame(
+            for: .left,
+            anchorTabFrame: extremeLowAnchor,
+            visibleFrame: primaryVisible,
+            drawerSize: drawerSize,
+            margin: 12
+        )
+        XCTAssertEqual(leftDrawer.minX, primaryVisible.minX + 12)
+        XCTAssertEqual(leftDrawer.minY, primaryVisible.minY + 12)
+    }
+
+    /// ドラッグペーストボードの画像判定フィルタ（画像バイナリ・ローカル画像 URL・プロミス・非画像除外・複数選択）を検証する
+    func testPasteboardImageDetectionAndFiltering() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        // 1. テキストのみのドラッグは対象外
+        pasteboard.clearContents()
+        pasteboard.setString("ドラッグ中のテキスト", forType: .string)
+        XCTAssertFalse(ImageDropPayloadExtractor.containsSupportedImage(in: pasteboard))
+
+        // 2. 画像バイナリ（PNG / WebP）は対象
+        pasteboard.clearContents()
+        pasteboard.setData(Data([0x89, 0x50, 0x4E, 0x47]), forType: .png)
+        XCTAssertTrue(ImageDropPayloadExtractor.containsSupportedImage(in: pasteboard))
+
+        pasteboard.clearContents()
+        pasteboard.setData(Data([0x52, 0x49, 0x46, 0x46]), forType: NSPasteboard.PasteboardType("org.webmproject.webp"))
+        XCTAssertTrue(ImageDropPayloadExtractor.containsSupportedImage(in: pasteboard))
+
+        // 3. リモート URL のみは対象外（オフライン維持）
+        let remoteImageURL = try XCTUnwrap(URL(string: "https://example.com/sample.png"))
+        XCTAssertFalse(ImageDropPayloadExtractor.isImageFileURL(remoteImageURL))
+
+        // 4. 実在する一時ディレクトリ・PDF・テキストファイルは対象外、画像ファイル（PNG / HEIC）は対象
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OCRftDropFilterTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let subFolder = tempDir.appendingPathComponent("folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: subFolder, withIntermediateDirectories: true)
+        let pdfFile = tempDir.appendingPathComponent("document.pdf")
+        let txtFile = tempDir.appendingPathComponent("note.txt")
+        let firstPNG = tempDir.appendingPathComponent("first.png")
+        let secondJPG = tempDir.appendingPathComponent("second.jpg")
+        try Data("%PDF-1.4".utf8).write(to: pdfFile)
+        try Data("hello".utf8).write(to: txtFile)
+        try makeMinimalPNGData().write(to: firstPNG)
+        try makeMinimalPNGData().write(to: secondJPG)
+
+        XCTAssertFalse(ImageDropPayloadExtractor.isImageFileURL(subFolder))
+        XCTAssertFalse(ImageDropPayloadExtractor.isImageFileURL(pdfFile))
+        XCTAssertFalse(ImageDropPayloadExtractor.isImageFileURL(txtFile))
+        XCTAssertTrue(ImageDropPayloadExtractor.isImageFileURL(firstPNG))
+
+        // フォルダ・PDF のみのドラッグではタブを表示しないこと
+        pasteboard.clearContents()
+        pasteboard.writeObjects([subFolder as NSURL, pdfFile as NSURL, txtFile as NSURL])
+        XCTAssertFalse(ImageDropPayloadExtractor.containsSupportedImage(in: pasteboard))
+
+        // 非画像と複数画像が混在する場合、対象と判定され先頭の対応画像（first.png）が選ばれること
+        pasteboard.clearContents()
+        pasteboard.writeObjects([pdfFile as NSURL, firstPNG as NSURL, secondJPG as NSURL])
+        XCTAssertTrue(ImageDropPayloadExtractor.containsSupportedImage(in: pasteboard))
+        XCTAssertEqual(ImageDropPayloadExtractor.firstImageFileURL(in: pasteboard), firstPNG.standardizedFileURL)
+
+        // 5. ファイルプロミスのコンテンツ型宣言（画像 UTI は対象、テキスト UTI は対象外）
+        let promisedType = NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-content-type")
+        pasteboard.clearContents()
+        pasteboard.setString("public.jpeg", forType: promisedType)
+        XCTAssertTrue(ImageDropPayloadExtractor.containsSupportedImage(in: pasteboard))
+
+        pasteboard.clearContents()
+        pasteboard.setString("public.plain-text", forType: promisedType)
+        XCTAssertFalse(ImageDropPayloadExtractor.containsSupportedImage(in: pasteboard))
+    }
+
+    /// GlobalDragMonitor のセッション状態遷移（非画像無視・ドロワー表示中抑制・開始/終了通知・停止クリーンアップ）を検証する
+    func testGlobalDragMonitorSessionLifecycleAndSuppression() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let monitor = GlobalDragMonitor(dragPasteboard: pasteboard)
+        var startedLocations: [NSPoint] = []
+        var endedCount = 0
+
+        monitor.onDragStarted = { location in
+            startedLocations.append(location)
+        }
+        monitor.onDragEnded = {
+            endedCount += 1
+        }
+
+        monitor.start()
+        defer { monitor.stop() }
+
+        let baseCount = pasteboard.changeCount
+
+        // changeCount が変化していない場合は開始しない
+        XCTAssertFalse(
+            monitor.handleDragEvent(
+                currentChangeCount: baseCount,
+                containsSupportedImage: true,
+                isSuppressed: false,
+                cursorLocation: NSPoint(x: 100, y: 100)
+            )
+        )
+        XCTAssertTrue(startedLocations.isEmpty)
+
+        // 非画像ドラッグは開始しない
+        XCTAssertFalse(
+            monitor.handleDragEvent(
+                currentChangeCount: baseCount + 1,
+                containsSupportedImage: false,
+                isSuppressed: false,
+                cursorLocation: NSPoint(x: 100, y: 100)
+            )
+        )
+        XCTAssertTrue(startedLocations.isEmpty)
+
+        // ドロワー表示中（抑制状態）は開始しない
+        XCTAssertFalse(
+            monitor.handleDragEvent(
+                currentChangeCount: baseCount + 2,
+                containsSupportedImage: true,
+                isSuppressed: true,
+                cursorLocation: NSPoint(x: 200, y: 200)
+            )
+        )
+        XCTAssertTrue(startedLocations.isEmpty)
+
+        // 対応画像かつ非抑制でセッション開始し、重複発火しないこと
+        XCTAssertTrue(
+            monitor.handleDragEvent(
+                currentChangeCount: baseCount + 3,
+                containsSupportedImage: true,
+                isSuppressed: false,
+                cursorLocation: NSPoint(x: 320, y: 480)
+            )
+        )
+        XCTAssertEqual(startedLocations, [NSPoint(x: 320, y: 480)])
+        XCTAssertTrue(monitor.isDragSessionActive)
+
+        // 同じドラッグ中は重複開始しないこと
+        XCTAssertFalse(
+            monitor.handleDragEvent(
+                currentChangeCount: baseCount + 4,
+                containsSupportedImage: true,
+                isSuppressed: false,
+                cursorLocation: NSPoint(x: 350, y: 500)
+            )
+        )
+        XCTAssertEqual(startedLocations.count, 1)
+
+        // マウスアップで終了通知が発火すること
+        monitor.handleMouseUpEvent(currentChangeCount: baseCount + 4)
+        XCTAssertFalse(monitor.isDragSessionActive)
+        XCTAssertEqual(endedCount, 1)
+
+        // アクティブ中に stop() した際も確実に終了通知が発火すること
+        XCTAssertTrue(
+            monitor.handleDragEvent(
+                currentChangeCount: baseCount + 5,
+                containsSupportedImage: true,
+                isSuppressed: false,
+                cursorLocation: NSPoint(x: 400, y: 400)
+            )
+        )
+        monitor.stop()
+        XCTAssertFalse(monitor.isMonitoring)
+        XCTAssertFalse(monitor.isDragSessionActive)
+        XCTAssertEqual(endedCount, 2)
+    }
+
+    /// 一時受信ファイルのクリーンアップ・非対応データエラー通知・ドロップタブ経由のクリップボード非上書きを検証する
+    func testTemporaryImageCleanupAndUnsupportedDropErrorHandling() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        // クリップボードに別画像を入れておく
+        let clipboardPNG = try makeMinimalPNGData()
+        pasteboard.clearContents()
+        pasteboard.setData(clipboardPNG, forType: .png)
+
+        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+
+        // 非対応・壊れた画像データでもクラッシュせずエラー表示になること
+        viewModel.applyDroppedImageSource(.unsupported("非対応データテスト"))
+        XCTAssertTrue(viewModel.isErrorStatus)
+        XCTAssertEqual(viewModel.statusMessage, "非対応データテスト")
+        XCTAssertNil(viewModel.previewImage)
+
+        viewModel.applyDroppedImageSource(.data(Data("invalid-image-bytes".utf8)))
+        XCTAssertTrue(viewModel.isErrorStatus)
+        XCTAssertEqual(viewModel.statusMessage, "ドロップされた画像データを読み込めませんでした")
+
+        // 一時ディレクトリ（OCRftDropPromises/<UUID>/）のファイル読み込み後にファイルと専用ディレクトリが削除されること
+        let promiseSessionDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OCRftDropPromises", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: promiseSessionDir, withIntermediateDirectories: true)
+        let tempImageURL = promiseSessionDir.appendingPathComponent("promised.png")
+        try makeMinimalPNGData().write(to: tempImageURL)
+
+        viewModel.loadTemporaryImage(from: tempImageURL)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tempImageURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: promiseSessionDir.path))
+        XCTAssertNotNil(viewModel.previewImage)
+    }
+
+    /// ドロップタブ経由のパネル表示でクリップボード画像による自動解析がスキップされ上書きされないことを検証する
+    func testPanelShowAtEdgeSkipsClipboardAutoAnalysis() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let clipboardPNG = try makeMinimalPNGData()
+        pasteboard.clearContents()
+        pasteboard.setData(clipboardPNG, forType: .png)
+
+        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        let controller = PanelWindowController(viewModel: viewModel)
+        defer {
+            controller.hidePanel()
+            controller.cleanup()
+        }
+
+        let visibleFrame = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let tabFrame = NSRect(x: 1362, y: 372, width: 78, height: 156)
+
+        // skipClipboardAutoAnalysis: true の場合はクリップボードに画像があっても自動解析されないこと
+        controller.showPanel(
+            atEdge: .right,
+            anchorTabFrame: tabFrame,
+            screenVisibleFrame: visibleFrame,
+            skipClipboardAutoAnalysis: true
+        )
+
+        XCTAssertTrue(controller.isPanelVisible)
+        XCTAssertNil(viewModel.previewImage)
+        XCTAssertFalse(viewModel.isAnalyzing)
+
+        // 続けてドロップ画像を読み込んだ場合にエラーなく開始でき、既存クリップボード画像で上書きされないこと
+        viewModel.applyDroppedImageSource(.unsupported("ドロップ画像エラー"))
+        XCTAssertTrue(viewModel.isErrorStatus)
+        XCTAssertEqual(viewModel.statusMessage, "ドロップ画像エラー")
+    }
+
+    /// 単体テスト用に 4x4 ピクセルの有効な PNG 画像バイナリを生成する
+    /// - Returns: PNG 形式のバイナリデータ
+    private func makeMinimalPNGData() throws -> Data {
+        let rep = try XCTUnwrap(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: 4,
+                pixelsHigh: 4,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            )
+        )
+        return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+    }
 }

@@ -145,6 +145,52 @@ final class OCRDrawerViewModel {
         startAnalysis(imageData: data, previewImage: image)
     }
 
+    /// ファイルプロミス受信で一時保存された画像ファイルを読み込み、読み込み完了後に一時ファイルを削除する
+    /// - Parameter url: 一時ディレクトリ配下の画像ファイル URL
+    func loadTemporaryImage(from url: URL) {
+        defer {
+            cleanupTemporaryFile(at: url)
+        }
+        loadImage(from: url)
+    }
+
+    /// ドロップ抽出結果（DroppedImageSource）に応じて画像読み込み・解析またはエラー通知を実行する
+    /// - Parameter source: ImageDropPayloadExtractor が抽出したドロップ画像ソース
+    func applyDroppedImageSource(_ source: DroppedImageSource) {
+        switch source {
+        case .fileURL(let url):
+            loadImage(from: url)
+        case .temporaryFileURL(let url):
+            loadTemporaryImage(from: url)
+        case .data(let data):
+            loadImage(from: data)
+        case .unsupported(let message):
+            reportExternalError(message)
+        }
+    }
+
+    /// 外部コンポーネント（ドロップタブ等）で検出された読み込み失敗を既存のエラー表示へ反映する
+    /// - Parameter message: ユーザーへ通知するエラーメッセージ
+    func reportExternalError(_ message: String) {
+        activeAnalysisTask?.cancel()
+        activeAnalysisTask = nil
+        analysisGeneration &+= 1
+        reportError(message)
+    }
+
+    /// 一時ディレクトリへ受信した画像ファイルと空の専用サブディレクトリを削除する
+    /// - Parameter url: 削除対象の一時ファイル URL
+    private func cleanupTemporaryFile(at url: URL) {
+        let fileManager = FileManager.default
+        try? fileManager.removeItem(at: url)
+
+        let parentDir = url.deletingLastPathComponent()
+        let grandParentName = parentDir.deletingLastPathComponent().lastPathComponent
+        if grandParentName == "OCRftDropPromises" {
+            try? fileManager.removeItem(at: parentDir)
+        }
+    }
+
     /// 出力フォーマットを切り替え、選択フォーマットの生成結果を TextEditor に再表示する（手編集は破棄）
     /// - Parameter format: 切り替え先の出力フォーマット
     func selectFormat(_ format: OutputFormat) {

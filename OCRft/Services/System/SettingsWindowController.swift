@@ -1,14 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// グローバルショートカットを設定するための専用設定ウィンドウコントローラ
+/// グローバルショートカットおよび画面端ドロップタブを設定するための専用設定ウィンドウコントローラ
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// 設定ウィンドウの標準サイズ
-    private static let windowSize = NSSize(width: 460, height: 250)
+    private static let windowSize = NSSize(width: 460, height: 390)
 
     /// グローバルショートカット管理マネージャ
     private let hotKeyManager: HotKeyManager
+    /// 画面端ドロップタブ設定管理マネージャ
+    private let dropTabSettingsManager: DropTabSettingsManager
     /// 設定表示用の NSWindow インスタンス
     private var window: NSWindow?
     /// 録音中およびウィンドウ閉じるショートカットを処理するローカルイベントモニター
@@ -16,8 +18,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     /// SettingsWindowController を初期化する
     /// - Parameter hotKeyManager: 共有する HotKeyManager インスタンス
-    init(hotKeyManager: HotKeyManager) {
+    /// - Parameter dropTabSettingsManager: 共有する DropTabSettingsManager インスタンス
+    init(
+        hotKeyManager: HotKeyManager,
+        dropTabSettingsManager: DropTabSettingsManager = DropTabSettingsManager()
+    ) {
         self.hotKeyManager = hotKeyManager
+        self.dropTabSettingsManager = dropTabSettingsManager
         super.init()
     }
 
@@ -83,7 +90,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         settingsWindow.hidesOnDeactivate = false
         settingsWindow.delegate = self
 
-        let rootView = SettingsView(hotKeyManager: hotKeyManager)
+        let rootView = SettingsView(
+            hotKeyManager: hotKeyManager,
+            dropTabSettingsManager: dropTabSettingsManager
+        )
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = contentRect
         settingsWindow.contentView = hostingView
