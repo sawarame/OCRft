@@ -1,0 +1,88 @@
+/* アプリメニュー・メニューバー */
+"menu.settings" = "設定...";
+"menu.quit" = "OCRft を終了";
+"menu.edit" = "編集";
+"menu.undo" = "取り消す";
+"menu.redo" = "やり直す";
+"menu.cut" = "カット";
+"menu.copy" = "コピー";
+"menu.paste" = "ペースト";
+"menu.select_all" = "すべてを選択";
+
+"status_bar.tooltip" = "OCRft（クリックで開閉 / 右クリックでメニュー）";
+"status_bar.open" = "OCRft を開く";
+"status_bar.close" = "OCRft を閉じる";
+"status_bar.open_image" = "画像ファイルを開く...";
+
+/* メインドロワー・プレビュー */
+"drawer.help.open_file" = "画像ファイルを開く (⌘O)";
+"drawer.help.paste_clipboard" = "クリップボードの画像を解析 (⌘V)";
+"drawer.help.clear_image" = "現在の画像をクリア";
+"drawer.help.settings" = "設定 (⌘,)";
+"drawer.format.label" = "出力フォーマット";
+"drawer.copy_and_close.button" = "コピーして閉じる (⏎)";
+"drawer.copy_and_close.help" = "クリップボードにコピーしてパネルを閉じる (⏎ / ⌘⏎)";
+
+"preview.analyzing" = "解析中...";
+"preview.drop_prompt.title" = "画像をここにドロップ";
+"preview.drop_prompt.subtitle" = "Cmd+V でクリップボードから貼り付け / Cmd+O でファイル選択";
+"preview.select_file_button" = "画像ファイルを選択...";
+
+/* ステータス・ファイルパネル・エラー */
+"status.default" = "画像をドロップするか Cmd+V で貼り付け";
+"status.clipboard_empty" = "クリップボードに画像がありません";
+"status.analyzing" = "文字を解析中...";
+"status.no_text_detected" = "文字が検出されませんでした";
+"status.summary.table_single" = "表 %d×%d";
+"status.summary.table_multiple" = "表 %d件 (%d×%d)";
+"status.summary.text_blocks" = "テキストブロック: %d";
+
+"open_panel.title" = "解析する画像を選択";
+
+"error.image_load_failed" = "画像を読み込めませんでした: %@";
+"error.file_read_failed" = "ファイルの読み込みに失敗しました: %@";
+"error.dropped_image_data_invalid" = "ドロップされた画像データを読み込めませんでした";
+"error.drop_no_readable_image" = "ドロップされたアイテムに読み込める画像が含まれていません";
+"error.drop_temp_dir_failed" = "一時ディレクトリの作成に失敗しました: %@";
+"error.drop_receive_failed" = "ドロップされた画像の受信に失敗しました: %@";
+"error.ocr_invalid_image" = "画像を読み込めませんでした。対応形式（PNG / JPEG / TIFF / WebP 等）の画像を指定してください。";
+"error.ocr_recognition_failed" = "文字認識に失敗しました: %@";
+
+/* 画面端タブ */
+"drop_tab.targeted_title" = "ドロップして\nOCR";
+"drop_tab.drag_subtitle" = "ここにドロップ";
+"drop_tab.clipboard_subtitle" = "クリックして\nOCR";
+"drop_tab.edge.left" = "左端";
+"drop_tab.edge.right" = "右端";
+
+/* 設定画面 */
+"settings.window_title" = "OCRft 設定";
+
+"settings.language.title" = "表示言語";
+"settings.language.description" = "アプリの表示言語と OCR 認識の優先言語を選択します。変更は再起動なしで即時反映されます。";
+"settings.language.picker_label" = "言語";
+"settings.language.system" = "システム設定に従う";
+
+"settings.hotkey.title" = "グローバルショートカット";
+"settings.hotkey.description" = "どのアプリで作業中でもショートカットを押すとドロワーを前面表示し、クリップボードの新しい画像を自動で OCR 解析します。";
+"settings.hotkey.action_label" = "ドロワー表示・自動解析";
+"settings.hotkey.recording_placeholder" = "キーを入力...";
+"settings.hotkey.unset" = "未設定";
+"settings.hotkey.help_recording" = "新しいショートカットを押下（Esc でキャンセル / Delete で無効化）";
+"settings.hotkey.help_idle" = "クリックしてショートカットを変更";
+"settings.hotkey.reset_default" = "デフォルトに戻す (%@)";
+"settings.hotkey.clear" = "クリア（無効化）";
+"settings.hotkey.hint_recording" = "⌘・⌥・⌃ のいずれかを含むキーの組み合わせを押してください（Esc でキャンセル、Delete で無効化）。";
+"settings.hotkey.hint_idle" = "ヒント: クリックして新しいショートカットを設定できます。⌘・⌥・⌃ のいずれか 1 つ以上の修飾キーが必要です。";
+"settings.hotkey.error.modifier_only" = "修飾キー以外のキーもあわせて押してください。";
+"settings.hotkey.error.missing_primary_modifier" = "誤動作防止のため、⌘・⌥・⌃ のいずれか 1 つ以上の修飾キーと組み合わせてください。";
+"settings.hotkey.error.registration_failed" = "「%@」を登録できませんでした。他のアプリやシステム設定と競合している可能性があります。";
+"settings.hotkey.error.event_handler_install_failed" = "ホットキーイベントの監視を開始できませんでした（コード: %d）。";
+"settings.hotkey.error.carbon_registration_failed" = "グローバルショートカットを登録できませんでした（コード: %d）。他のアプリやシステム設定と競合している可能性があります。";
+
+"settings.drop_tab.title" = "画面端タブ";
+"settings.drop_tab.description" = "他アプリでの画像ドラッグ開始時や、スクリーンショット等の画像コピー検知時に画面端へタブを表示します。";
+"settings.drop_tab.enable_drag_toggle" = "画面端ドロップタブを有効にする";
+"settings.drop_tab.enable_clipboard_toggle" = "クリップボード画像検知時に画面端タブを表示";
+"settings.drop_tab.clipboard_description" = "⌘⌃⇧4 での画面キャプチャや画像のコピーを検知すると、起動タブを 5 秒間表示し、クリックで OCR 解析を開始します。";
+"settings.drop_tab.position_label" = "表示位置";

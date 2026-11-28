@@ -8,8 +8,31 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class OCRDrawerViewModel {
-    /// 初期状態・クリア後に表示する既定ステータスメッセージ
-    private static let defaultStatusMessage = "画像をドロップするか Cmd+V で貼り付け"
+    /// 言語切替時に現在言語へ即時再描画できるようフッターステータスを構造化表現する列挙型
+    private enum StatusState: Equatable {
+        /// 初期状態・クリア後の案内
+        case defaultPrompt
+        /// クリップボードに画像がない場合の案内
+        case clipboardEmpty
+        /// OCR 解析実行中
+        case analyzing
+        /// 文字が検出されなかった場合
+        case noTextDetected
+        /// 解析成功時の検出メタデータサマリー
+        case summary(DetectionMetadata)
+        /// 画像デコード失敗（ファイル名）
+        case imageLoadFailed(String)
+        /// ファイル読み込み失敗（理由）
+        case fileReadFailed(String)
+        /// ドロップ画像データの読み込み失敗
+        case droppedImageDataInvalid
+        /// ドロップ抽出エラー
+        case dropError(DropImageError)
+        /// Vision OCR エラー
+        case ocrError(VisionOCRError)
+        /// 任意のカスタム文字列（テストや外部指定エラー用）
+        case custom(String)
+    }
 
     /// 現在選択中の出力フォーマット
     var selectedFormat: OutputFormat = .markdown
@@ -23,37 +46,60 @@ final class OCRDrawerViewModel {
     var editableText: String = ""
     /// OCR 解析を実行中かどうか
     var isAnalyzing: Bool = false
-    /// フッターに表示するステータスメッセージ
-    var statusMessage: String = defaultStatusMessage
+    /// 内部保持中のステータス状態
+    private var statusState: StatusState = .defaultPrompt
     /// エラー表示フラグ（強調色表示用）
     var isErrorStatus: Bool = false
 
+    /// 多言語表示および OCR 優先言語を管理する言語マネージャ
+    let languageManager: AppLanguageManager
+
     /// クリップボード操作サービス
+    @ObservationIgnored
     private let clipboardService: ClipboardService
     /// Vision OCR サービス
+    @ObservationIgnored
     private let ocrService: VisionOCRService
     /// レイアウト解析エンジン
+    @ObservationIgnored
     private let layoutAnalyzer: LayoutAnalyzer
     /// 直近に自動または明示解析したクリップボードの changeCount
+    @ObservationIgnored
     private var lastAnalyzedChangeCount: Int?
     /// 実行中の非同期 OCR 解析タスク
+    @ObservationIgnored
     private var activeAnalysisTask: Task<Void, Never>?
     /// 競合する非同期タスクの結果上書きを防ぐための世代番号
+    @ObservationIgnored
     private var analysisGeneration: UInt64 = 0
 
     /// OCRDrawerViewModel を初期化する
     /// - Parameter clipboardService: クリップボードサービス
     /// - Parameter ocrService: Vision OCR サービス
     /// - Parameter layoutAnalyzer: レイアウト解析エンジン
+    /// - Parameter languageManager: 表示言語および OCR 優先言語を管理するマネージャ
     /// - Returns: 初期化された OCRDrawerViewModel インスタンス
     init(
         clipboardService: ClipboardService = ClipboardService(),
         ocrService: VisionOCRService = VisionOCRService(),
-        layoutAnalyzer: LayoutAnalyzer = LayoutAnalyzer()
+        layoutAnalyzer: LayoutAnalyzer = LayoutAnalyzer(),
+        languageManager: AppLanguageManager = AppLanguageManager()
     ) {
         self.clipboardService = clipboardService
         self.ocrService = ocrService
         self.layoutAnalyzer = layoutAnalyzer
+        self.languageManager = languageManager
+    }
+
+    /// フッターに表示するローカライズ済みステータスメッセージ
+    /// - Returns: 現在言語でフォーマットされたステータス文字列
+    var statusMessage: String {
+        get {
+            formattedStatusMessage(for: statusState)
+        }
+        set {
+            statusState = .custom(newValue)
+        }
     }
 
     /// コピー可能なテキストが存在するかどうかを返す
@@ -80,7 +126,7 @@ final class OCRDrawerViewModel {
         editableText = ""
         isAnalyzing = false
         isErrorStatus = false
-        statusMessage = Self.defaultStatusMessage
+        statusState = .defaultPrompt
     }
 
     /// クリップボードに画像が存在するかどうかを判定する
@@ -108,7 +154,7 @@ final class OCRDrawerViewModel {
             startAnalysis(imageData: payload.imageData, previewImage: payload.image)
         } else {
             // 画像がない場合はクラッシュせず既存結果を維持して通知のみ更新する
-            statusMessage = "クリップボードに画像がありません"
+            statusState = .clipboardEmpty
             isErrorStatus = false
         }
     }
@@ -126,12 +172,12 @@ final class OCRDrawerViewModel {
         do {
             let data = try Data(contentsOf: url)
             guard let image = NSImage(data: data) else {
-                reportError("画像を読み込めませんでした: \(url.lastPathComponent)")
+                reportErrorState(.imageLoadFailed(url.lastPathComponent))
                 return
             }
             startAnalysis(imageData: data, previewImage: image)
         } catch {
-            reportError("ファイルの読み込みに失敗しました: \(error.localizedDescription)")
+            reportErrorState(.fileReadFailed(error.localizedDescription))
         }
     }
 
@@ -139,7 +185,7 @@ final class OCRDrawerViewModel {
     /// - Parameter data: 画像バイナリデータ
     func loadImage(from data: Data) {
         guard let image = NSImage(data: data) else {
-            reportError("ドロップされた画像データを読み込めませんでした")
+            reportErrorState(.droppedImageDataInvalid)
             return
         }
         startAnalysis(imageData: data, previewImage: image)
@@ -164,6 +210,8 @@ final class OCRDrawerViewModel {
             loadTemporaryImage(from: url)
         case .data(let data):
             loadImage(from: data)
+        case .unsupportedError(let dropError):
+            reportExternalErrorState(.dropError(dropError))
         case .unsupported(let message):
             reportExternalError(message)
         }
@@ -172,10 +220,16 @@ final class OCRDrawerViewModel {
     /// 外部コンポーネント（ドロップタブ等）で検出された読み込み失敗を既存のエラー表示へ反映する
     /// - Parameter message: ユーザーへ通知するエラーメッセージ
     func reportExternalError(_ message: String) {
+        reportExternalErrorState(.custom(message))
+    }
+
+    /// 外部コンポーネントで検出された構造化エラーを進行中解析をキャンセルした上で反映する
+    /// - Parameter state: 反映するエラー用の StatusState
+    private func reportExternalErrorState(_ state: StatusState) {
         activeAnalysisTask?.cancel()
         activeAnalysisTask = nil
         analysisGeneration &+= 1
-        reportError(message)
+        reportErrorState(state)
     }
 
     /// 一時ディレクトリへ受信した画像ファイルと空の専用サブディレクトリを削除する
@@ -213,7 +267,7 @@ final class OCRDrawerViewModel {
     /// - Parameter parentWindow: シート表示先または前面化する親ウィンドウ
     func openFilePanel(relativeTo parentWindow: NSWindow? = nil) {
         let panel = NSOpenPanel()
-        panel.title = "解析する画像を選択"
+        panel.title = languageManager.localizedString("open_panel.title")
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
@@ -246,14 +300,19 @@ final class OCRDrawerViewModel {
         self.editableText = ""
         self.isAnalyzing = true
         self.isErrorStatus = false
-        self.statusMessage = "文字を解析中..."
+        self.statusState = .analyzing
 
         let ocrService = self.ocrService
         let layoutAnalyzer = self.layoutAnalyzer
+        // 現在の解決済み表示言語を先頭優先に配置した認識言語リストを取得する
+        let recognitionLanguages = self.languageManager.ocrRecognitionLanguages
 
         activeAnalysisTask = Task { [weak self] in
             do {
-                let blocks = try await ocrService.recognizeText(from: imageData)
+                let blocks = try await ocrService.recognizeText(
+                    from: imageData,
+                    recognitionLanguages: recognitionLanguages
+                )
                 try Task.checkCancellation()
                 let structured = layoutAnalyzer.analyze(blocks)
                 try Task.checkCancellation()
@@ -264,11 +323,15 @@ final class OCRDrawerViewModel {
                 }
             } catch is CancellationError {
                 // 新規画像投入によるキャンセル時は何もしない
+            } catch let ocrError as VisionOCRError {
+                await MainActor.run {
+                    guard let self, self.analysisGeneration == currentGeneration else { return }
+                    self.reportErrorState(.ocrError(ocrError))
+                }
             } catch {
                 await MainActor.run {
                     guard let self, self.analysisGeneration == currentGeneration else { return }
-                    self.isAnalyzing = false
-                    self.reportError(error.localizedDescription)
+                    self.reportErrorState(.custom(error.localizedDescription))
                 }
             }
         }
@@ -283,7 +346,7 @@ final class OCRDrawerViewModel {
 
         if structured.blocks.isEmpty {
             self.editableText = ""
-            self.statusMessage = "文字が検出されませんでした"
+            self.statusState = .noTextDetected
             self.isErrorStatus = false
             return
         }
@@ -294,15 +357,68 @@ final class OCRDrawerViewModel {
         }
 
         self.editableText = structured.content(for: selectedFormat)
-        self.statusMessage = structured.metadata.statusSummary
+        self.statusState = .summary(structured.metadata)
         self.isErrorStatus = false
     }
 
-    /// エラーステータスを UI へ反映する
-    /// - Parameter message: 表示するエラーメッセージ
-    private func reportError(_ message: String) {
+    /// エラーステータスを構造化状態で UI へ反映する
+    /// - Parameter state: 表示するエラー状態
+    private func reportErrorState(_ state: StatusState) {
         isAnalyzing = false
-        statusMessage = message
+        statusState = state
         isErrorStatus = true
+    }
+
+    /// StatusState を現在言語のローカライズ文字列へ変換する
+    /// - Parameter state: 変換対象のステータス状態
+    /// - Returns: ローカライズ済みステータス文字列
+    private func formattedStatusMessage(for state: StatusState) -> String {
+        switch state {
+        case .defaultPrompt:
+            return languageManager.localizedString("status.default")
+        case .clipboardEmpty:
+            return languageManager.localizedString("status.clipboard_empty")
+        case .analyzing:
+            return languageManager.localizedString("status.analyzing")
+        case .noTextDetected:
+            return languageManager.localizedString("status.no_text_detected")
+        case .summary(let metadata):
+            return formattedMetadataSummary(metadata)
+        case .imageLoadFailed(let fileName):
+            return languageManager.localizedString("error.image_load_failed", fileName)
+        case .fileReadFailed(let reason):
+            return languageManager.localizedString("error.file_read_failed", reason)
+        case .droppedImageDataInvalid:
+            return languageManager.localizedString("error.dropped_image_data_invalid")
+        case .dropError(let dropError):
+            return dropError.localizedMessage(using: languageManager)
+        case .ocrError(let ocrError):
+            switch ocrError {
+            case .invalidImage:
+                return languageManager.localizedString("error.ocr_invalid_image")
+            case .recognitionFailed(let reason):
+                return languageManager.localizedString("error.ocr_recognition_failed", reason)
+            }
+        case .custom(let message):
+            return message
+        }
+    }
+
+    /// DetectionMetadata から現在言語のフッターサマリー文字列を生成する
+    /// - Parameter metadata: 構造解析メタデータ
+    /// - Returns: ローカライズ済みサマリー文字列
+    private func formattedMetadataSummary(_ metadata: DetectionMetadata) -> String {
+        if metadata.blockCount == 0 {
+            return languageManager.localizedString("status.no_text_detected")
+        }
+        if metadata.tableCount > 0,
+           let rows = metadata.primaryTableRowCount,
+           let columns = metadata.primaryTableColumnCount {
+            if metadata.tableCount == 1 {
+                return languageManager.localizedString("status.summary.table_single", rows, columns)
+            }
+            return languageManager.localizedString("status.summary.table_multiple", metadata.tableCount, rows, columns)
+        }
+        return languageManager.localizedString("status.summary.text_blocks", metadata.blockCount)
     }
 }

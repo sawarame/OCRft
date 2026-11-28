@@ -44,6 +44,8 @@ final class DropTabViewState {
 struct DropTabView: View {
     /// 画面端タブの表示状態
     let state: DropTabViewState
+    /// 多言語表示を管理する言語マネージャ
+    let languageManager: AppLanguageManager
 
     /// 現在のモードに応じて強調表示すべきかどうかを返す
     /// - Returns: ドラッグホバーまたはクリップボード起動モード時のポインタホバー中であれば true
@@ -72,7 +74,7 @@ struct DropTabView: View {
     private var titleText: String {
         switch state.mode {
         case .dragDrop:
-            return state.isTargeted ? "ドロップして\nOCR" : "OCRft"
+            return state.isTargeted ? languageManager.localizedString("drop_tab.targeted_title") : "OCRft"
         case .clipboardPrompt:
             return "OCRft"
         }
@@ -83,9 +85,9 @@ struct DropTabView: View {
     private var subtitleText: String? {
         switch state.mode {
         case .dragDrop:
-            return state.isTargeted ? nil : "ここにドロップ"
+            return state.isTargeted ? nil : languageManager.localizedString("drop_tab.drag_subtitle")
         case .clipboardPrompt:
-            return "クリックして\nOCR"
+            return languageManager.localizedString("drop_tab.clipboard_subtitle")
         }
     }
 
@@ -145,6 +147,7 @@ struct DropTabView: View {
                     .foregroundStyle(isHighlighted ? Color.accentColor : Color.primary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
+                    .minimumScaleFactor(0.8)
 
                 if let subtitleText {
                     Text(subtitleText)
@@ -152,6 +155,7 @@ struct DropTabView: View {
                         .foregroundStyle(isHighlighted ? Color.accentColor.opacity(0.9) : Color.secondary)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
+                        .minimumScaleFactor(0.8)
                 }
             }
             .padding(.horizontal, 8)

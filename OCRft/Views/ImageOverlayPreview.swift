@@ -12,6 +12,8 @@ struct ImageOverlayPreview: View {
     let isDropTargeted: Bool
     /// OCR 解析中かどうか
     let isAnalyzing: Bool
+    /// 多言語表示を管理する言語マネージャ
+    let languageManager: AppLanguageManager
     /// ファイル選択ボタン押下時のコールバック
     let onOpenFile: () -> Void
 
@@ -64,7 +66,7 @@ struct ImageOverlayPreview: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color.black.opacity(0.18))
-                    ProgressView("解析中...")
+                    ProgressView(languageManager.localizedString("preview.analyzing"))
                         .controlSize(.small)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
@@ -92,13 +94,13 @@ struct ImageOverlayPreview: View {
             Image(systemName: "photo.badge.plus")
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(.secondary)
-            Text("画像をここにドロップ")
+            Text(languageManager.localizedString("preview.drop_prompt.title"))
                 .font(.headline)
-            Text("Cmd+V でクリップボードから貼り付け / Cmd+O でファイル選択")
+            Text(languageManager.localizedString("preview.drop_prompt.subtitle"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Button("画像ファイルを選択...") {
+            Button(languageManager.localizedString("preview.select_file_button")) {
                 onOpenFile()
             }
             .buttonStyle(.bordered)

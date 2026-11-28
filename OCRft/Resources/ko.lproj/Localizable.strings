@@ -1,0 +1,88 @@
+/* アプリメニュー・メニューバー */
+"menu.settings" = "설정...";
+"menu.quit" = "OCRft 종료";
+"menu.edit" = "편집";
+"menu.undo" = "실행 취소";
+"menu.redo" = "실행 복귀";
+"menu.cut" = "오려두기";
+"menu.copy" = "복사하기";
+"menu.paste" = "붙여넣기";
+"menu.select_all" = "모두 선택";
+
+"status_bar.tooltip" = "OCRft (클릭하여 열기/닫기 / 우클릭하여 메뉴 열기)";
+"status_bar.open" = "OCRft 열기";
+"status_bar.close" = "OCRft 닫기";
+"status_bar.open_image" = "이미지 파일 열기...";
+
+/* メインドロワー・プレビュー */
+"drawer.help.open_file" = "이미지 파일 열기 (⌘O)";
+"drawer.help.paste_clipboard" = "클립보드 이미지 분석 (⌘V)";
+"drawer.help.clear_image" = "현재 이미지 지우기";
+"drawer.help.settings" = "설정 (⌘,)";
+"drawer.format.label" = "출력 형식";
+"drawer.copy_and_close.button" = "복사 후 닫기 (⏎)";
+"drawer.copy_and_close.help" = "클립보드에 복사하고 패널 닫기 (⏎ / ⌘⏎)";
+
+"preview.analyzing" = "분석 중...";
+"preview.drop_prompt.title" = "이미지를 여기에 놓으세요";
+"preview.drop_prompt.subtitle" = "Cmd+V로 클립보드에서 붙여넣기 / Cmd+O로 파일 선택";
+"preview.select_file_button" = "이미지 파일 선택...";
+
+/* ステータス・ファイルパネル・エラー */
+"status.default" = "이미지를 놓거나 Cmd+V로 붙여넣기";
+"status.clipboard_empty" = "클립보드에 이미지가 없습니다";
+"status.analyzing" = "텍스트 분석 중...";
+"status.no_text_detected" = "텍스트가 감지되지 않았습니다";
+"status.summary.table_single" = "표 %d×%d";
+"status.summary.table_multiple" = "표 %d개 (%d×%d)";
+"status.summary.text_blocks" = "텍스트 블록: %d";
+
+"open_panel.title" = "분석할 이미지 선택";
+
+"error.image_load_failed" = "이미지를 불러올 수 없습니다: %@";
+"error.file_read_failed" = "파일을 읽지 못했습니다: %@";
+"error.dropped_image_data_invalid" = "드롭된 이미지 데이터를 읽을 수 없습니다";
+"error.drop_no_readable_image" = "드롭된 항목에 읽을 수 있는 이미지가 없습니다";
+"error.drop_temp_dir_failed" = "임시 디렉터리를 생성하지 못했습니다: %@";
+"error.drop_receive_failed" = "드롭된 이미지를 수신하지 못했습니다: %@";
+"error.ocr_invalid_image" = "이미지를 불러올 수 없습니다. 지원 형식(PNG / JPEG / TIFF / WebP 등)의 이미지를 지정해 주세요.";
+"error.ocr_recognition_failed" = "텍스트 인식에 실패했습니다: %@";
+
+/* 画面端タブ */
+"drop_tab.targeted_title" = "놓아서\nOCR";
+"drop_tab.drag_subtitle" = "여기에 놓기";
+"drop_tab.clipboard_subtitle" = "클릭하여\nOCR";
+"drop_tab.edge.left" = "왼쪽";
+"drop_tab.edge.right" = "오른쪽";
+
+/* 設定画面 */
+"settings.window_title" = "OCRft 설정";
+
+"settings.language.title" = "표시 언어";
+"settings.language.description" = "앱의 표시 언어와 OCR 우선 인식 언어를 선택합니다. 변경 사항은 재시작 없이 즉시 적용됩니다.";
+"settings.language.picker_label" = "언어";
+"settings.language.system" = "시스템 설정 따르기";
+
+"settings.hotkey.title" = "전역 단축키";
+"settings.hotkey.description" = "어떤 앱에서 작업 중이든 단축키를 누르면 드로어를 전면 표시하고 클립보드의 새 이미지를 자동으로 OCR 분석합니다.";
+"settings.hotkey.action_label" = "드로어 표시 및 자동 분석";
+"settings.hotkey.recording_placeholder" = "키를 입력하세요...";
+"settings.hotkey.unset" = "설정 안 됨";
+"settings.hotkey.help_recording" = "새 단축키 입력 (Esc로 취소 / Delete로 비활성화)";
+"settings.hotkey.help_idle" = "클릭하여 단축키 변경";
+"settings.hotkey.reset_default" = "기본값으로 복원 (%@)";
+"settings.hotkey.clear" = "지우기(비활성화)";
+"settings.hotkey.hint_recording" = "⌘, ⌥, ⌃ 중 하나 이상을 포함한 키 조합을 누르세요 (Esc로 취소, Delete로 비활성화).";
+"settings.hotkey.hint_idle" = "팁: 클릭하여 새 단축키를 설정할 수 있습니다. ⌘, ⌥, ⌃ 중 하나 이상의 보조 키가 필요합니다.";
+"settings.hotkey.error.modifier_only" = "보조 키 외의 일반 키도 함께 눌러 주세요.";
+"settings.hotkey.error.missing_primary_modifier" = "오작동 방지를 위해 ⌘, ⌥, ⌃ 중 하나 이상의 보조 키와 조합해 주세요.";
+"settings.hotkey.error.registration_failed" = "\"%@\"을(를) 등록할 수 없습니다. 다른 앱이나 시스템 설정과 충돌할 수 있습니다.";
+"settings.hotkey.error.event_handler_install_failed" = "단축키 이벤트 모니터링을 시작할 수 없습니다 (코드: %d).";
+"settings.hotkey.error.carbon_registration_failed" = "전역 단축키를 등록할 수 없습니다 (코드: %d). 다른 앱이나 시스템 설정과 충돌할 수 있습니다.";
+
+"settings.drop_tab.title" = "화면 가장자리 탭";
+"settings.drop_tab.description" = "다른 앱에서 이미지 드래그를 시작하거나 스크린샷 등의 이미지 복사를 감지하면 화면 가장자리에 탭을 표시합니다.";
+"settings.drop_tab.enable_drag_toggle" = "화면 가장자리 드롭 탭 활성화";
+"settings.drop_tab.enable_clipboard_toggle" = "클립보드 이미지 감지 시 화면 가장자리 탭 표시";
+"settings.drop_tab.clipboard_description" = "⌘⌃⇧4 화면 캡처나 이미지 복사를 감지하면 실행 탭을 5초간 표시하며 클릭 시 OCR 분석을 시작합니다.";
+"settings.drop_tab.position_label" = "표시 위치";

@@ -20,6 +20,10 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
 
     /// ドロワー画面の ViewModel
     let viewModel: OCRDrawerViewModel
+    /// 表示言語を管理するマネージャ
+    private let languageManager: AppLanguageManager
+    /// 言語変更リスナー解除用トークン
+    private var languageObserverToken: UUID?
     /// 設定ウィンドウを開くコールバック
     private let onOpenSettings: (() -> Void)?
     /// メニューバー常駐アイテム
@@ -31,26 +35,41 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
 
     /// PanelWindowController を初期化する
     /// - Parameter viewModel: 使用する OCRDrawerViewModel
+    /// - Parameter languageManager: 表示言語を管理する AppLanguageManager（省略時は viewModel のマネージャを共用）
     /// - Parameter onOpenSettings: 設定ウィンドウを開くコールバック
     /// - Returns: 初期化された PanelWindowController インスタンス
     init(
         viewModel: OCRDrawerViewModel = OCRDrawerViewModel(),
+        languageManager: AppLanguageManager? = nil,
         onOpenSettings: (() -> Void)? = nil
     ) {
         self.viewModel = viewModel
+        self.languageManager = languageManager ?? viewModel.languageManager
         self.onOpenSettings = onOpenSettings
         super.init()
         setupStatusItem()
         setupPanel()
         installKeyEventMonitor()
+        self.languageObserverToken = self.languageManager.addLanguageChangeListener { [weak self] _ in
+            self?.updateLocalizedChrome()
+        }
     }
 
-    /// アプリ終了時にローカルイベントモニターを解除する
+    /// アプリ終了時にローカルイベントモニターおよび言語変更リスナーを解除する
     func cleanup() {
+        if let token = languageObserverToken {
+            languageManager.removeLanguageChangeListener(token)
+            languageObserverToken = nil
+        }
         if let monitor = keyEventMonitor {
             NSEvent.removeMonitor(monitor)
             keyEventMonitor = nil
         }
+    }
+
+    /// ステータスアイテムのツールチップ等を現在言語へ即時更新する
+    func updateLocalizedChrome() {
+        statusItem?.button?.toolTip = languageManager.localizedString("status_bar.tooltip")
     }
 
     /// メニューバー常駐アイコン（NSStatusItem）をセットアップする
@@ -63,7 +82,7 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
             )
             image?.isTemplate = true
             button.image = image
-            button.toolTip = "OCRft（クリックで開閉 / 右クリックでメニュー）"
+            button.toolTip = languageManager.localizedString("status_bar.tooltip")
             button.target = self
             button.action = #selector(handleStatusItemClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -157,7 +176,9 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         guard let statusItem else { return }
         let menu = NSMenu()
 
-        let toggleTitle = (panel?.isVisible == true) ? "OCRft を閉じる" : "OCRft を開く"
+        let toggleTitle = (panel?.isVisible == true)
+            ? languageManager.localizedString("status_bar.close")
+            : languageManager.localizedString("status_bar.open")
         let toggleItem = NSMenuItem(
             title: toggleTitle,
             action: #selector(togglePanelAction),
@@ -167,7 +188,7 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         menu.addItem(toggleItem)
 
         let openItem = NSMenuItem(
-            title: "画像ファイルを開く...",
+            title: languageManager.localizedString("status_bar.open_image"),
             action: #selector(openFileMenuAction),
             keyEquivalent: "o"
         )
@@ -177,7 +198,7 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(
-            title: "設定...",
+            title: languageManager.localizedString("menu.settings"),
             action: #selector(openSettingsMenuAction),
             keyEquivalent: ","
         )
@@ -187,7 +208,7 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(
-            title: "OCRft を終了",
+            title: languageManager.localizedString("menu.quit"),
             action: #selector(quitApplicationAction),
             keyEquivalent: "q"
         )

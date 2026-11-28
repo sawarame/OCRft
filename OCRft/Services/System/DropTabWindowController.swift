@@ -213,6 +213,8 @@ final class DropTabWindowController {
 
     /// クリップボード起動タブの自動非表示秒数（テスト時に短縮可能）
     private let autoHideDuration: TimeInterval
+    /// 多言語表示を管理する言語マネージャ
+    private let languageManager: AppLanguageManager
     /// 画面端タブのパネル本体
     private var panel: DropTabPanel?
     /// SwiftUI 側へ渡す表示状態
@@ -234,8 +236,13 @@ final class DropTabWindowController {
 
     /// DropTabWindowController を初期化する
     /// - Parameter autoHideDuration: クリップボード起動タブの自動非表示までの秒数（既定は 5 秒）
-    init(autoHideDuration: TimeInterval = DropTabWindowController.defaultClipboardAutoHideDuration) {
+    /// - Parameter languageManager: 多言語表示を管理する AppLanguageManager
+    init(
+        autoHideDuration: TimeInterval = DropTabWindowController.defaultClipboardAutoHideDuration,
+        languageManager: AppLanguageManager = AppLanguageManager()
+    ) {
         self.autoHideDuration = autoHideDuration
+        self.languageManager = languageManager
     }
 
     /// 画面端タブが現在画面上へ表示中かどうかを返す
@@ -515,7 +522,9 @@ final class DropTabWindowController {
             self?.handleClipboardTabClick()
         }
 
-        let hostingView = NSHostingView(rootView: DropTabView(state: viewState))
+        let hostingView = NSHostingView(
+            rootView: DropTabView(state: viewState, languageManager: languageManager)
+        )
         hostingView.frame = initialRect
         hostingView.autoresizingMask = [.width, .height]
         destinationView.addSubview(hostingView)

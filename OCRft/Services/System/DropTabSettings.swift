@@ -15,7 +15,7 @@ enum DropTabEdge: String, CaseIterable, Identifiable, Sendable, Equatable {
     /// - Returns: rawValue 文字列
     var id: String { rawValue }
 
-    /// 設定画面等で表示する日本語ラベル
+    /// 設定画面等で表示する日本語ラベル（後方互換用）
     /// - Returns: 「左端」または「右端」
     var displayName: String {
         switch self {
@@ -23,6 +23,19 @@ enum DropTabEdge: String, CaseIterable, Identifiable, Sendable, Equatable {
             return "左端"
         case .right:
             return "右端"
+        }
+    }
+
+    /// 指定した言語マネージャの現在言語でローカライズされた表示名を返す
+    /// - Parameter languageManager: ローカライズ文字列解決に使用する言語マネージャ
+    /// - Returns: ローカライズされた表示位置ラベル
+    @MainActor
+    func displayName(using languageManager: AppLanguageManager) -> String {
+        switch self {
+        case .left:
+            return languageManager.localizedString("drop_tab.edge.left")
+        case .right:
+            return languageManager.localizedString("drop_tab.edge.right")
         }
     }
 }

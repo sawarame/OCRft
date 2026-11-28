@@ -6,14 +6,22 @@ import Observation
 @MainActor
 @Observable
 final class HotKeyManager {
+    /// 言語切替時にも現在言語で再描画できるよう保持するフィードバック種別
+    private enum FeedbackState: Equatable {
+        /// ショートカット入力バリデーションエラー
+        case validationError(HotKeyShortcut.ValidationError)
+        /// OS へのショートカット登録失敗（対象ショートカット表記）
+        case registrationFailed(String)
+    }
+
     /// 現在設定されているショートカット（無効化されている場合は nil）
     private(set) var currentShortcut: HotKeyShortcut?
     /// キーレコーダーが録音待機中かどうか
     private(set) var isRecording: Bool = false
     /// OS へホットキーが正常に登録されているかどうか
     private(set) var isRegistered: Bool = false
-    /// 設定画面へ表示するバリデーション案内や登録エラーメッセージ
-    private(set) var feedbackMessage: String?
+    /// 内部保持中のフィードバック状態
+    private var feedbackState: FeedbackState?
     /// フィードバックメッセージがエラー（警告）かどうか
     private(set) var isErrorFeedback: Bool = false
 
@@ -27,16 +35,21 @@ final class HotKeyManager {
     /// OS 側ホットキー登録サービス
     @ObservationIgnored
     private let hotKeyService: any GlobalHotKeyManaging
+    /// 多言語表示を解決するための言語マネージャ
+    let languageManager: AppLanguageManager
 
     /// HotKeyManager を初期化する
     /// - Parameter store: ショートカット設定永続化ストア
     /// - Parameter hotKeyService: グローバルホットキー登録サービス
+    /// - Parameter languageManager: 表示言語を管理する AppLanguageManager
     init(
         store: HotKeySettingsStore = HotKeySettingsStore(),
-        hotKeyService: any GlobalHotKeyManaging = CarbonGlobalHotKeyService()
+        hotKeyService: any GlobalHotKeyManaging = CarbonGlobalHotKeyService(),
+        languageManager: AppLanguageManager = AppLanguageManager()
     ) {
         self.store = store
         self.hotKeyService = hotKeyService
+        self.languageManager = languageManager
         self.currentShortcut = store.loadShortcut()
 
         self.hotKeyService.onHotKeyPressed = { [weak self] in
@@ -44,10 +57,22 @@ final class HotKeyManager {
         }
     }
 
-    /// 現在設定されているショートカットの表示用文字列（「未設定」を含む）を返す
-    /// - Returns: 修飾記号付きショートカット文字列、または無効化時は「未設定」
+    /// 設定画面へ表示するバリデーション案内や登録エラーメッセージを現在言語で返す
+    /// - Returns: ローカライズされたフィードバックメッセージ（なしの場合は nil）
+    var feedbackMessage: String? {
+        guard let feedbackState else { return nil }
+        switch feedbackState {
+        case .validationError(let error):
+            return languageManager.localizedString(error.localizationKey)
+        case .registrationFailed(let shortcutDisplay):
+            return languageManager.localizedString("settings.hotkey.error.registration_failed", shortcutDisplay)
+        }
+    }
+
+    /// 現在設定されているショートカットの表示用文字列（「未設定」相当の現在言語表記を含む）を返す
+    /// - Returns: 修飾記号付きショートカット文字列、または無効化時はローカライズ済み未設定表記
     var shortcutDisplayText: String {
-        currentShortcut?.displayString ?? "未設定"
+        currentShortcut?.displayString ?? languageManager.localizedString("settings.hotkey.unset")
     }
 
     /// 現在の設定が既定ショートカット（⌥⇧O）と一致しているかどうかを返す
@@ -60,7 +85,7 @@ final class HotKeyManager {
     func activateOnLaunch() {
         let saved = store.loadShortcut()
         currentShortcut = saved
-        feedbackMessage = nil
+        feedbackState = nil
         isErrorFeedback = false
 
         guard let saved else {
@@ -74,7 +99,7 @@ final class HotKeyManager {
             isRegistered = true
         } catch {
             isRegistered = false
-            feedbackMessage = "「\(saved.displayString)」を登録できませんでした。他のアプリやシステム設定と競合している可能性があります。"
+            feedbackState = .registrationFailed(saved.displayString)
             isErrorFeedback = true
         }
     }
@@ -94,7 +119,7 @@ final class HotKeyManager {
     func beginRecording() {
         guard !isRecording else { return }
         isRecording = true
-        feedbackMessage = nil
+        feedbackState = nil
         isErrorFeedback = false
 
         // 録音待機中に同じショートカットを押してもドロワーが開かないよう一時停止する
@@ -106,7 +131,7 @@ final class HotKeyManager {
     func cancelRecording() {
         guard isRecording else { return }
         isRecording = false
-        feedbackMessage = nil
+        feedbackState = nil
         isErrorFeedback = false
         restoreCurrentShortcutRegistration()
     }
@@ -144,7 +169,7 @@ final class HotKeyManager {
         switch HotKeyShortcut.validate(keyCode: keyCode, modifiers: modifiers) {
         case .failure(let validationError):
             // 要件に従い拒否メッセージを表示し、そのまま押し直せるよう録音待機を継続する
-            feedbackMessage = validationError.localizedDescription
+            feedbackState = .validationError(validationError)
             isErrorFeedback = true
             return true
         case .success(let validatedShortcut):
@@ -166,7 +191,7 @@ final class HotKeyManager {
             store.saveShortcut(newShortcut)
             isRecording = false
             isRegistered = true
-            feedbackMessage = nil
+            feedbackState = nil
             isErrorFeedback = false
             return true
         } catch {
@@ -174,7 +199,7 @@ final class HotKeyManager {
             isRecording = false
             currentShortcut = previousShortcut
             restoreCurrentShortcutRegistration()
-            feedbackMessage = "「\(newShortcut.displayString)」を登録できませんでした。他のアプリやシステム設定と競合している可能性があります。"
+            feedbackState = .registrationFailed(newShortcut.displayString)
             isErrorFeedback = true
             return false
         }
@@ -194,7 +219,7 @@ final class HotKeyManager {
         store.saveShortcut(nil)
         isRecording = false
         isRegistered = false
-        feedbackMessage = nil
+        feedbackState = nil
         isErrorFeedback = false
     }
 

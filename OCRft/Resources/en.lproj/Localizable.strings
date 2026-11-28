@@ -1,0 +1,88 @@
+/* アプリメニュー・メニューバー */
+"menu.settings" = "Settings...";
+"menu.quit" = "Quit OCRft";
+"menu.edit" = "Edit";
+"menu.undo" = "Undo";
+"menu.redo" = "Redo";
+"menu.cut" = "Cut";
+"menu.copy" = "Copy";
+"menu.paste" = "Paste";
+"menu.select_all" = "Select All";
+
+"status_bar.tooltip" = "OCRft (Click to toggle / Right-click for menu)";
+"status_bar.open" = "Open OCRft";
+"status_bar.close" = "Close OCRft";
+"status_bar.open_image" = "Open Image File...";
+
+/* メインドロワー・プレビュー */
+"drawer.help.open_file" = "Open Image File (⌘O)";
+"drawer.help.paste_clipboard" = "Analyze Image from Clipboard (⌘V)";
+"drawer.help.clear_image" = "Clear Current Image";
+"drawer.help.settings" = "Settings (⌘,)";
+"drawer.format.label" = "Output Format";
+"drawer.copy_and_close.button" = "Copy & Close (⏎)";
+"drawer.copy_and_close.help" = "Copy to clipboard and close panel (⏎ / ⌘⏎)";
+
+"preview.analyzing" = "Analyzing...";
+"preview.drop_prompt.title" = "Drop an Image Here";
+"preview.drop_prompt.subtitle" = "Press Cmd+V to paste from clipboard / Cmd+O to choose a file";
+"preview.select_file_button" = "Choose Image File...";
+
+/* ステータス・ファイルパネル・エラー */
+"status.default" = "Drop an image or press Cmd+V to paste";
+"status.clipboard_empty" = "No image found in clipboard";
+"status.analyzing" = "Recognizing text...";
+"status.no_text_detected" = "No text detected";
+"status.summary.table_single" = "Table %d×%d";
+"status.summary.table_multiple" = "Tables: %d (%d×%d)";
+"status.summary.text_blocks" = "Text Blocks: %d";
+
+"open_panel.title" = "Choose an Image to Analyze";
+
+"error.image_load_failed" = "Could not load image: %@";
+"error.file_read_failed" = "Failed to read file: %@";
+"error.dropped_image_data_invalid" = "Could not read the dropped image data";
+"error.drop_no_readable_image" = "No readable image found in the dropped item";
+"error.drop_temp_dir_failed" = "Failed to create temporary directory: %@";
+"error.drop_receive_failed" = "Failed to receive the dropped image: %@";
+"error.ocr_invalid_image" = "Could not load the image. Please choose a supported format (PNG, JPEG, TIFF, WebP, etc.).";
+"error.ocr_recognition_failed" = "Text recognition failed: %@";
+
+/* 画面端タブ */
+"drop_tab.targeted_title" = "Drop to\nOCR";
+"drop_tab.drag_subtitle" = "Drop here";
+"drop_tab.clipboard_subtitle" = "Click to\nOCR";
+"drop_tab.edge.left" = "Left";
+"drop_tab.edge.right" = "Right";
+
+/* 設定画面 */
+"settings.window_title" = "OCRft Settings";
+
+"settings.language.title" = "Language";
+"settings.language.description" = "Choose the display language and preferred OCR recognition language. Changes apply immediately without restarting.";
+"settings.language.picker_label" = "Language";
+"settings.language.system" = "Follow System Settings";
+
+"settings.hotkey.title" = "Global Shortcut";
+"settings.hotkey.description" = "Press the shortcut from any app to bring the drawer to the front and automatically run OCR on a new clipboard image.";
+"settings.hotkey.action_label" = "Show Drawer & Auto-Analyze";
+"settings.hotkey.recording_placeholder" = "Press keys...";
+"settings.hotkey.unset" = "Not Set";
+"settings.hotkey.help_recording" = "Press a new shortcut (Esc to cancel / Delete to disable)";
+"settings.hotkey.help_idle" = "Click to change shortcut";
+"settings.hotkey.reset_default" = "Reset to Default (%@)";
+"settings.hotkey.clear" = "Clear (Disable)";
+"settings.hotkey.hint_recording" = "Press a key combination including ⌘, ⌥, or ⌃ (Esc to cancel, Delete to disable).";
+"settings.hotkey.hint_idle" = "Tip: Click to record a new shortcut. At least one of ⌘, ⌥, or ⌃ is required.";
+"settings.hotkey.error.modifier_only" = "Please press a non-modifier key as well.";
+"settings.hotkey.error.missing_primary_modifier" = "To avoid accidental triggers, include at least one modifier key (⌘, ⌥, or ⌃).";
+"settings.hotkey.error.registration_failed" = "Could not register \"%@\". It may conflict with another app or system shortcut.";
+"settings.hotkey.error.event_handler_install_failed" = "Could not start monitoring hotkey events (code: %d).";
+"settings.hotkey.error.carbon_registration_failed" = "Could not register the global shortcut (code: %d). It may conflict with another app or system shortcut.";
+
+"settings.drop_tab.title" = "Screen Edge Tab";
+"settings.drop_tab.description" = "Shows a tab at the screen edge when you start dragging an image in another app or copy an image such as a screenshot.";
+"settings.drop_tab.enable_drag_toggle" = "Enable Screen Edge Drop Tab";
+"settings.drop_tab.enable_clipboard_toggle" = "Show Edge Tab When Clipboard Image Is Detected";
+"settings.drop_tab.clipboard_description" = "When a screenshot (⌘⌃⇧4) or copied image is detected, shows a launch tab for 5 seconds; click it to start OCR.";
+"settings.drop_tab.position_label" = "Position";
