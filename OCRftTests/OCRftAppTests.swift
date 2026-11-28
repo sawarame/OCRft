@@ -1451,10 +1451,25 @@ final class OCRftAppTests: XCTestCase {
             .cancel
         )
 
-        // 同一 HTML の重複ロードが抑止されること
-        let sampleHTML = PreviewHTMLBuilder().buildDocument(content: "## 見出し", format: .markdown)
+        // 同一 HTML の重複ロードが抑止され、App Sandbox 下で WebContent がクラッシュせず didFinish まで描画完了すること
+        let finishedExpectation = expectation(description: "WKWebView がローカル HTML プレビューの描画を完了する")
+        var failureReason: String?
+        coordinator.onNavigationFinished = {
+            finishedExpectation.fulfill()
+        }
+        coordinator.onNavigationFailed = { reason in
+            failureReason = reason
+            finishedExpectation.fulfill()
+        }
+
+        let sampleHTML = PreviewHTMLBuilder().buildDocument(
+            content: "## 見出し\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+            format: .markdown
+        )
         coordinator.loadIfNeeded(sampleHTML, into: webView)
         XCTAssertEqual(coordinator.lastLoadedHTML, sampleHTML)
+        wait(for: [finishedExpectation], timeout: 5.0)
+        XCTAssertNil(failureReason, "App Sandbox 下で WKWebView のロードが失敗・クラッシュしないこと")
 
         // プレビュー表示モードに切り替えてもパネルサイズ（440x640）が膨張しないこと
         let pasteboard = NSPasteboard.withUniqueName()

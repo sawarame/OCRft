@@ -61,6 +61,10 @@ struct RenderedPreviewView: NSViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         /// 直前に読み込んだ HTML ドキュメント文字列（同一内容の不要な再ロードを防止）
         private(set) var lastLoadedHTML: String?
+        /// ロード完了通知を受け取るコールバック（主にテスト検証用）
+        var onNavigationFinished: (() -> Void)?
+        /// ロード失敗・WebContent プロセス終了通知を受け取るコールバック（主にテスト検証用）
+        var onNavigationFailed: ((String) -> Void)?
 
         /// HTML 内容が前回と異なる場合のみローカル文字列として WKWebView へ読み込む
         /// - Parameter html: 読み込む HTML ドキュメント文字列
@@ -79,9 +83,12 @@ struct RenderedPreviewView: NSViewRepresentable {
             for navigationType: WKNavigationType,
             url: URL?
         ) -> WKNavigationActionPolicy {
-            // loadHTMLString(_:baseURL: nil) による初期描画（about:blank / .other）のみ許可する
-            if navigationType == .other, url?.absoluteString == "about:blank" {
-                return .allow
+            // loadHTMLString(_:baseURL: nil) による初期描画（.other かつ about:blank または nil/空 URL）のみ許可する
+            if navigationType == .other {
+                let rawURL = url?.absoluteString ?? ""
+                if rawURL.isEmpty || rawURL == "about:blank" {
+                    return .allow
+                }
             }
             return .cancel
         }
@@ -100,6 +107,43 @@ struct RenderedPreviewView: NSViewRepresentable {
                 url: navigationAction.request.url
             )
             decisionHandler(policy)
+        }
+
+        /// ローカル HTML の読み込み完了時にコールバックを通知する
+        /// - Parameter webView: 対象の WKWebView
+        /// - Parameter navigation: 完了したナビゲーション
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            onNavigationFinished?()
+        }
+
+        /// 暫定ナビゲーション失敗時にエラー情報を通知する
+        /// - Parameter webView: 対象の WKWebView
+        /// - Parameter navigation: 失敗したナビゲーション
+        /// - Parameter error: 発生したエラー
+        func webView(
+            _ webView: WKWebView,
+            didFailProvisionalNavigation navigation: WKNavigation!,
+            withError error: Error
+        ) {
+            onNavigationFailed?(error.localizedDescription)
+        }
+
+        /// ナビゲーション失敗時にエラー情報を通知する
+        /// - Parameter webView: 対象の WKWebView
+        /// - Parameter navigation: 失敗したナビゲーション
+        /// - Parameter error: 発生したエラー
+        func webView(
+            _ webView: WKWebView,
+            didFail navigation: WKNavigation!,
+            withError error: Error
+        ) {
+            onNavigationFailed?(error.localizedDescription)
+        }
+
+        /// WebContent プロセスが予期せず終了した場合にエラーを通知する
+        /// - Parameter webView: 対象の WKWebView
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            onNavigationFailed?("WebContent process terminated")
         }
 
         /// target="_blank" 等による新規 WebView 生成を拒否する
