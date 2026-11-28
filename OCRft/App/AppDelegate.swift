@@ -1,8 +1,12 @@
 import AppKit
 
-/// メニューバー常駐ライフサイクルと標準編集メニュー・パネル・グローバルホットキー・画面端ドロップタブ・設定画面を管理する AppDelegate
+/// メニューバー常駐ライフサイクルと標準編集メニュー・パネル・グローバルホットキー・画面端ドロップタブ・設定画面・表示言語を管理する AppDelegate
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// 表示言語と OCR 優先言語の設定・永続化・即時反映を管理するマネージャ
+    private var languageManager: AppLanguageManager?
+    /// 言語変更リスナーの解除用トークン
+    private var languageObserverToken: UUID?
     /// グローバルショートカットの登録・録音・永続化を管理するマネージャ
     private var hotKeyManager: HotKeyManager?
     /// 画面端ドロップタブの設定・永続化を管理するマネージャ
@@ -18,23 +22,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// メニューバーおよびフローティングパネル制御コントローラ
     private var panelWindowController: PanelWindowController?
 
-    /// アプリ起動完了時に Dock 非表示設定・編集メニュー・グローバルホットキー・画面端タブ・クリップボード監視・設定画面・メニューバー常駐パネルを初期化する
+    /// アプリ起動完了時に Dock 非表示設定・言語マネージャ・編集メニュー・グローバルホットキー・画面端タブ・クリップボード監視・設定画面・メニューバー常駐パネルを初期化する
     /// - Parameter notification: 起動完了通知
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Dock にアイコンを表示しないメニューバー専用アプリとして動作させる
         NSApp.setActivationPolicy(.accessory)
-        setupMinimalEditMenu()
 
-        let hotKeyManager = HotKeyManager()
+        let languageManager = AppLanguageManager()
+        setupMinimalEditMenu(using: languageManager)
+        self.languageObserverToken = languageManager.addLanguageChangeListener { [weak self, weak languageManager] _ in
+            guard let self, let languageManager else { return }
+            self.setupMinimalEditMenu(using: languageManager)
+        }
+
+        let hotKeyManager = HotKeyManager(languageManager: languageManager)
         let dropTabSettingsManager = DropTabSettingsManager()
-        let dropTabController = DropTabWindowController()
+        let dropTabController = DropTabWindowController(languageManager: languageManager)
         let dragMonitor = GlobalDragMonitor()
         let clipboardMonitor = ClipboardImageMonitor()
         let settingsController = SettingsWindowController(
             hotKeyManager: hotKeyManager,
-            dropTabSettingsManager: dropTabSettingsManager
+            dropTabSettingsManager: dropTabSettingsManager,
+            languageManager: languageManager
         )
+        let drawerViewModel = OCRDrawerViewModel(languageManager: languageManager)
         let panelController = PanelWindowController(
+            viewModel: drawerViewModel,
+            languageManager: languageManager,
             onOpenSettings: { [weak settingsController] in
                 settingsController?.showSettings()
             }
@@ -118,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        self.languageManager = languageManager
         self.hotKeyManager = hotKeyManager
         self.dropTabSettingsManager = dropTabSettingsManager
         self.dropTabWindowController = dropTabController
@@ -140,9 +155,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// アプリ終了時にグローバルホットキー登録・ドラッグ監視・クリップボード監視・イベントモニターを確実に解除する
+    /// アプリ終了時にグローバルホットキー登録・ドラッグ監視・クリップボード監視・イベントモニター・言語変更リスナーを確実に解除する
     /// - Parameter notification: 終了通知
     func applicationWillTerminate(_ notification: Notification) {
+        if let token = languageObserverToken {
+            languageManager?.removeLanguageChangeListener(token)
+            languageObserverToken = nil
+        }
         globalDragMonitor?.stop()
         clipboardImageMonitor?.stop()
         dropTabWindowController?.cleanup()
@@ -156,15 +175,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindowController?.showSettings()
     }
 
-    /// LSUIElement アプリでも設定画面呼び出しや TextEditor の編集操作が機能するよう最小メニューを構築する
-    private func setupMinimalEditMenu() {
+    /// LSUIElement アプリでも設定画面呼び出しや TextEditor の編集操作が機能するよう最小メニューを現在言語で構築する
+    /// - Parameter languageManager: メニュー項目のローカライズに使用する言語マネージャ
+    private func setupMinimalEditMenu(using languageManager: AppLanguageManager) {
         let mainMenu = NSMenu()
 
         // アプリメニュー（設定・終了）
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu(title: "OCRft")
         let settingsItem = NSMenuItem(
-            title: "設定...",
+            title: languageManager.localizedString("menu.settings"),
             action: #selector(openSettingsAction),
             keyEquivalent: ","
         )
@@ -172,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(settingsItem)
         appMenu.addItem(.separator())
         appMenu.addItem(
-            withTitle: "OCRft を終了",
+            withTitle: languageManager.localizedString("menu.quit"),
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
@@ -181,15 +201,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // 編集メニュー（Undo / Redo / Cut / Copy / Paste / Select All）
         let editMenuItem = NSMenuItem()
-        let editMenu = NSMenu(title: "編集")
+        let editMenu = NSMenu(title: languageManager.localizedString("menu.edit"))
 
-        editMenu.addItem(withTitle: "取り消す", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "やり直す", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(
+            withTitle: languageManager.localizedString("menu.undo"),
+            action: Selector(("undo:")),
+            keyEquivalent: "z"
+        )
+        editMenu.addItem(
+            withTitle: languageManager.localizedString("menu.redo"),
+            action: Selector(("redo:")),
+            keyEquivalent: "Z"
+        )
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "カット", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(
+            withTitle: languageManager.localizedString("menu.cut"),
+            action: #selector(NSText.cut(_:)),
+            keyEquivalent: "x"
+        )
+        editMenu.addItem(
+            withTitle: languageManager.localizedString("menu.copy"),
+            action: #selector(NSText.copy(_:)),
+            keyEquivalent: "c"
+        )
+        editMenu.addItem(
+            withTitle: languageManager.localizedString("menu.paste"),
+            action: #selector(NSText.paste(_:)),
+            keyEquivalent: "v"
+        )
+        editMenu.addItem(
+            withTitle: languageManager.localizedString("menu.select_all"),
+            action: #selector(NSText.selectAll(_:)),
+            keyEquivalent: "a"
+        )
 
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)

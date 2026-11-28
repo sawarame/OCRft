@@ -115,6 +115,17 @@ struct HotKeyShortcut: Codable, Equatable, Hashable, Sendable {
         /// 必須修飾キー（⌘・⌥・⌃）がいずれも含まれていない
         case missingPrimaryModifier
 
+        /// ローカライズ文字列解決用のキーを返す
+        /// - Returns: `Localizable.strings` のキー文字列
+        var localizationKey: String {
+            switch self {
+            case .modifierOnlyKey:
+                return "settings.hotkey.error.modifier_only"
+            case .missingPrimaryModifier:
+                return "settings.hotkey.error.missing_primary_modifier"
+            }
+        }
+
         /// ユーザーに表示する日本語エラーメッセージ
         /// - Returns: バリデーションエラーの説明文字列
         var errorDescription: String? {

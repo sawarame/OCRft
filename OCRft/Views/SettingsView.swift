@@ -1,44 +1,88 @@
 import SwiftUI
 
-/// グローバルショートカットおよび画面端ドロップタブの設定を提供する設定画面ビュー
+/// 表示言語・グローバルショートカット・画面端ドロップタブの設定を提供する設定画面ビュー
 struct SettingsView: View {
     /// グローバルショートカット状態を管理するマネージャ
     let hotKeyManager: HotKeyManager
     /// 画面端ドロップタブ設定を管理するマネージャ
     @Bindable var dropTabSettingsManager: DropTabSettingsManager
+    /// 表示言語および OCR 優先言語設定を管理するマネージャ
+    @Bindable var languageManager: AppLanguageManager
 
     /// 設定画面の本体レイアウトを構築する
-    /// - Returns: グローバルショートカットおよび画面端ドロップタブの設定フォームを含むビュー
+    /// - Returns: 表示言語・グローバルショートカット・画面端ドロップタブの設定フォームを含むビュー
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            headerSection
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                languageSection
 
-            shortcutRecorderSection
+                Divider()
+                    .padding(.vertical, 2)
 
-            actionButtonsSection
+                headerSection
 
-            feedbackSection
+                shortcutRecorderSection
 
-            Divider()
-                .padding(.vertical, 2)
+                actionButtonsSection
 
-            dropTabSection
+                feedbackSection
 
-            Spacer(minLength: 0)
+                Divider()
+                    .padding(.vertical, 2)
+
+                dropTabSection
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .padding(20)
-        .frame(width: 460, height: 470, alignment: .topLeading)
+        .frame(width: 480, height: 600, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.locale, languageManager.currentLocale)
     }
 
-    /// 設定項目のタイトルと機能説明を表示するセクション
+    /// アプリ表示言語および OCR 優先言語を切り替えるセクション
+    /// - Returns: 言語選択セクションビュー
+    private var languageSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(languageManager.localizedString("settings.language.title"))
+                    .font(.headline)
+
+                Text(languageManager.localizedString("settings.language.description"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 12) {
+                Text(languageManager.localizedString("settings.language.picker_label"))
+                    .font(.callout)
+
+                Spacer()
+
+                Picker(
+                    languageManager.localizedString("settings.language.picker_label"),
+                    selection: $languageManager.selection
+                ) {
+                    ForEach(AppLanguageSelection.allCases) { option in
+                        Text(languageManager.displayName(for: option)).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(width: 210)
+            }
+        }
+    }
+
+    /// グローバルショートカット設定項目のタイトルと機能説明を表示するセクション
     /// - Returns: ヘッダービュー
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("グローバルショートカット")
+            Text(languageManager.localizedString("settings.hotkey.title"))
                 .font(.headline)
 
-            Text("どのアプリで作業中でもショートカットを押すとドロワーを前面表示し、クリップボードの新しい画像を自動で OCR 解析します。")
+            Text(languageManager.localizedString("settings.hotkey.description"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -49,8 +93,9 @@ struct SettingsView: View {
     /// - Returns: キーレコーダーセクションビュー
     private var shortcutRecorderSection: some View {
         HStack(spacing: 12) {
-            Text("ドロワー表示・自動解析")
+            Text(languageManager.localizedString("settings.hotkey.action_label"))
                 .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
 
             Spacer()
 
@@ -66,7 +111,7 @@ struct SettingsView: View {
                         Circle()
                             .fill(Color.accentColor)
                             .frame(width: 7, height: 7)
-                        Text("キーを入力...")
+                        Text(languageManager.localizedString("settings.hotkey.recording_placeholder"))
                             .font(.callout.weight(.medium))
                             .foregroundStyle(Color.accentColor)
                     } else {
@@ -77,7 +122,7 @@ struct SettingsView: View {
                             )
                     }
                 }
-                .frame(minWidth: 150, minHeight: 28)
+                .frame(minWidth: 160, minHeight: 28)
                 .padding(.horizontal, 12)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -100,8 +145,8 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             .help(
                 hotKeyManager.isRecording
-                    ? "新しいショートカットを押下（Esc でキャンセル / Delete で無効化）"
-                    : "クリックしてショートカットを変更"
+                    ? languageManager.localizedString("settings.hotkey.help_recording")
+                    : languageManager.localizedString("settings.hotkey.help_idle")
             )
         }
     }
@@ -112,12 +157,17 @@ struct SettingsView: View {
         HStack(spacing: 10) {
             Spacer()
 
-            Button("デフォルトに戻す (\(HotKeyShortcut.defaultShortcut.displayString))") {
+            Button(
+                languageManager.localizedString(
+                    "settings.hotkey.reset_default",
+                    HotKeyShortcut.defaultShortcut.displayString
+                )
+            ) {
                 hotKeyManager.resetToDefault()
             }
             .disabled(hotKeyManager.isDefaultShortcut && hotKeyManager.isRegistered && !hotKeyManager.isRecording)
 
-            Button("クリア（無効化）") {
+            Button(languageManager.localizedString("settings.hotkey.clear")) {
                 hotKeyManager.clearShortcut()
             }
             .disabled(hotKeyManager.currentShortcut == nil && !hotKeyManager.isRecording)
@@ -141,12 +191,12 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else if hotKeyManager.isRecording {
-                Text("⌘・⌥・⌃ のいずれかを含むキーの組み合わせを押してください（Esc でキャンセル、Delete で無効化）。")
+                Text(languageManager.localizedString("settings.hotkey.hint_recording"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("ヒント: クリックして新しいショートカットを設定できます。⌘・⌥・⌃ のいずれか 1 つ以上の修飾キーが必要です。")
+                Text(languageManager.localizedString("settings.hotkey.hint_idle"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -159,45 +209,54 @@ struct SettingsView: View {
     private var dropTabSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("画面端タブ")
+                Text(languageManager.localizedString("settings.drop_tab.title"))
                     .font(.headline)
 
-                Text("他アプリでの画像ドラッグ開始時や、スクリーンショット等の画像コピー検知時に画面端へタブを表示します。")
+                Text(languageManager.localizedString("settings.drop_tab.description"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Toggle("画面端ドロップタブを有効にする", isOn: $dropTabSettingsManager.isEnabled)
+            Toggle(
+                languageManager.localizedString("settings.drop_tab.enable_drag_toggle"),
+                isOn: $dropTabSettingsManager.isEnabled
+            )
+            .toggleStyle(.switch)
+            .font(.callout)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle(
+                    languageManager.localizedString("settings.drop_tab.enable_clipboard_toggle"),
+                    isOn: $dropTabSettingsManager.isClipboardTabEnabled
+                )
                 .toggleStyle(.switch)
                 .font(.callout)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Toggle("クリップボード画像検知時に画面端タブを表示", isOn: $dropTabSettingsManager.isClipboardTabEnabled)
-                    .toggleStyle(.switch)
-                    .font(.callout)
-
-                Text("⌘⌃⇧4 での画面キャプチャや画像のコピーを検知すると、起動タブを 5 秒間表示し、クリックで OCR 解析を開始します。")
+                Text(languageManager.localizedString("settings.drop_tab.clipboard_description"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack(spacing: 12) {
-                Text("表示位置")
+                Text(languageManager.localizedString("settings.drop_tab.position_label"))
                     .font(.callout)
                     .foregroundStyle(dropTabSettingsManager.isAnyTabFeatureEnabled ? Color.primary : Color.secondary)
 
                 Spacer()
 
-                Picker("表示位置", selection: $dropTabSettingsManager.edge) {
+                Picker(
+                    languageManager.localizedString("settings.drop_tab.position_label"),
+                    selection: $dropTabSettingsManager.edge
+                ) {
                     ForEach(DropTabEdge.allCases) { edge in
-                        Text(edge.displayName).tag(edge)
+                        Text(edge.displayName(using: languageManager)).tag(edge)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 150)
+                .frame(width: 160)
                 .disabled(!dropTabSettingsManager.isAnyTabFeatureEnabled)
             }
         }

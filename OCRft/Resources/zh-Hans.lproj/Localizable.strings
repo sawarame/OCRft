@@ -1,0 +1,88 @@
+/* アプリメニュー・メニューバー */
+"menu.settings" = "设置...";
+"menu.quit" = "退出 OCRft";
+"menu.edit" = "编辑";
+"menu.undo" = "撤销";
+"menu.redo" = "重做";
+"menu.cut" = "剪切";
+"menu.copy" = "拷贝";
+"menu.paste" = "粘贴";
+"menu.select_all" = "全选";
+
+"status_bar.tooltip" = "OCRft（点击切换 / 右键打开菜单）";
+"status_bar.open" = "打开 OCRft";
+"status_bar.close" = "关闭 OCRft";
+"status_bar.open_image" = "打开图像文件...";
+
+/* メインドロワー・プレビュー */
+"drawer.help.open_file" = "打开图像文件 (⌘O)";
+"drawer.help.paste_clipboard" = "解析剪贴板中的图像 (⌘V)";
+"drawer.help.clear_image" = "清除当前图像";
+"drawer.help.settings" = "设置 (⌘,)";
+"drawer.format.label" = "输出格式";
+"drawer.copy_and_close.button" = "复制并关闭 (⏎)";
+"drawer.copy_and_close.help" = "复制到剪贴板并关闭面板 (⏎ / ⌘⏎)";
+
+"preview.analyzing" = "解析中...";
+"preview.drop_prompt.title" = "将图像拖放到此处";
+"preview.drop_prompt.subtitle" = "按 Cmd+V 从剪贴板粘贴 / Cmd+O 选择文件";
+"preview.select_file_button" = "选择图像文件...";
+
+/* ステータス・ファイルパネル・エラー */
+"status.default" = "拖放图像或按 Cmd+V 粘贴";
+"status.clipboard_empty" = "剪贴板中没有图像";
+"status.analyzing" = "正在识别文字...";
+"status.no_text_detected" = "未检测到文字";
+"status.summary.table_single" = "表格 %d×%d";
+"status.summary.table_multiple" = "表格 %d 个 (%d×%d)";
+"status.summary.text_blocks" = "文本块: %d";
+
+"open_panel.title" = "选择要解析的图像";
+
+"error.image_load_failed" = "无法加载图像: %@";
+"error.file_read_failed" = "读取文件失败: %@";
+"error.dropped_image_data_invalid" = "无法读取拖放的图像数据";
+"error.drop_no_readable_image" = "拖放的项目中不包含可读取的图像";
+"error.drop_temp_dir_failed" = "创建临时目录失败: %@";
+"error.drop_receive_failed" = "接收拖放的图像失败: %@";
+"error.ocr_invalid_image" = "无法加载图像。请指定支持的格式（PNG / JPEG / TIFF / WebP 等）。";
+"error.ocr_recognition_failed" = "文字识别失败: %@";
+
+/* 画面端タブ */
+"drop_tab.targeted_title" = "释放以\nOCR";
+"drop_tab.drag_subtitle" = "拖放至此";
+"drop_tab.clipboard_subtitle" = "点击\nOCR";
+"drop_tab.edge.left" = "左侧";
+"drop_tab.edge.right" = "右侧";
+
+/* 設定画面 */
+"settings.window_title" = "OCRft 设置";
+
+"settings.language.title" = "显示语言";
+"settings.language.description" = "选择应用显示语言和优先 OCR 识别语言。更改无需重启即可立即生效。";
+"settings.language.picker_label" = "语言";
+"settings.language.system" = "跟随系统设置";
+
+"settings.hotkey.title" = "全局快捷键";
+"settings.hotkey.description" = "在任意应用中按下快捷键即可将面板置顶显示，并自动对剪贴板中的新图像执行 OCR 解析。";
+"settings.hotkey.action_label" = "显示面板并自动解析";
+"settings.hotkey.recording_placeholder" = "请按下按键...";
+"settings.hotkey.unset" = "未设置";
+"settings.hotkey.help_recording" = "按下新的快捷键（按 Esc 取消 / 按 Delete 禁用）";
+"settings.hotkey.help_idle" = "点击更改快捷键";
+"settings.hotkey.reset_default" = "恢复默认 (%@)";
+"settings.hotkey.clear" = "清除（禁用）";
+"settings.hotkey.hint_recording" = "请按下包含 ⌘、⌥ 或 ⌃ 之一的组合键（按 Esc 取消，按 Delete 禁用）。";
+"settings.hotkey.hint_idle" = "提示：点击可设置新的快捷键。至少需要包含 ⌘、⌥ 或 ⌃ 之一。";
+"settings.hotkey.error.modifier_only" = "请同时按下修饰键以外的按键。";
+"settings.hotkey.error.missing_primary_modifier" = "为防止误触，请至少与 ⌘、⌥ 或 ⌃ 中的一个修饰键组合使用。";
+"settings.hotkey.error.registration_failed" = "无法注册“%@”。可能与其他应用或系统快捷键冲突。";
+"settings.hotkey.error.event_handler_install_failed" = "无法开始监听快捷键事件（代码: %d）。";
+"settings.hotkey.error.carbon_registration_failed" = "无法注册全局快捷键（代码: %d）。可能与其他应用或系统快捷键冲突。";
+
+"settings.drop_tab.title" = "屏幕边缘标签";
+"settings.drop_tab.description" = "在其他应用中开始拖动图像，或检测到截图等图像复制时，在屏幕边缘显示标签。";
+"settings.drop_tab.enable_drag_toggle" = "启用屏幕边缘拖放标签";
+"settings.drop_tab.enable_clipboard_toggle" = "检测到剪贴板图像时显示边缘标签";
+"settings.drop_tab.clipboard_description" = "检测到使用 ⌘⌃⇧4 截图或复制图像时，显示启动标签 5 秒，点击即可开始 OCR 解析。";
+"settings.drop_tab.position_label" = "显示位置";

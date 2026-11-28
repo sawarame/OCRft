@@ -31,6 +31,7 @@ struct DrawerView: View {
                 blocks: viewModel.recognizedBlocks,
                 isDropTargeted: isDropTargeted,
                 isAnalyzing: viewModel.isAnalyzing,
+                languageManager: viewModel.languageManager,
                 onOpenFile: onOpenFile
             )
             .onDrop(of: supportedDropTypes, isTargeted: $isDropTargeted) { providers in
@@ -48,12 +49,14 @@ struct DrawerView: View {
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.locale, viewModel.languageManager.currentLocale)
     }
 
     /// 補助アクションを備えたヘッダー領域
     /// - Returns: ヘッダービュー
     private var headerSection: some View {
-        HStack(spacing: 8) {
+        let lang = viewModel.languageManager
+        return HStack(spacing: 8) {
             Spacer()
 
             Button {
@@ -62,7 +65,7 @@ struct DrawerView: View {
                 Image(systemName: "folder")
             }
             .buttonStyle(.borderless)
-            .help("画像ファイルを開く (⌘O)")
+            .help(lang.localizedString("drawer.help.open_file"))
 
             Button {
                 viewModel.pasteFromClipboard()
@@ -70,7 +73,7 @@ struct DrawerView: View {
                 Image(systemName: "doc.on.clipboard")
             }
             .buttonStyle(.borderless)
-            .help("クリップボードの画像を解析 (⌘V)")
+            .help(lang.localizedString("drawer.help.paste_clipboard"))
 
             Button {
                 viewModel.clearCurrentImage()
@@ -79,7 +82,7 @@ struct DrawerView: View {
             }
             .buttonStyle(.borderless)
             .disabled(!viewModel.hasClearableContent)
-            .help("現在の画像をクリア")
+            .help(lang.localizedString("drawer.help.clear_image"))
 
             Button {
                 onOpenSettings()
@@ -87,7 +90,7 @@ struct DrawerView: View {
                 Image(systemName: "gearshape")
             }
             .buttonStyle(.borderless)
-            .help("設定 (⌘,)")
+            .help(lang.localizedString("drawer.help.settings"))
         }
     }
 
@@ -96,7 +99,7 @@ struct DrawerView: View {
     private var formatPickerSection: some View {
         HStack(spacing: 8) {
             Picker(
-                "出力フォーマット",
+                viewModel.languageManager.localizedString("drawer.format.label"),
                 selection: Binding(
                     get: { viewModel.selectedFormat },
                     set: { newFormat in
@@ -156,13 +159,13 @@ struct DrawerView: View {
             Button {
                 onCopyAndClose()
             } label: {
-                Text("Copy & Close (⏎)")
+                Text(viewModel.languageManager.localizedString("drawer.copy_and_close.button"))
                     .font(.callout.weight(.semibold))
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
             .disabled(!viewModel.canCopy || viewModel.isAnalyzing)
-            .help("クリップボードにコピーしてパネルを閉じる (⏎ / ⌘⏎)")
+            .help(viewModel.languageManager.localizedString("drawer.copy_and_close.help"))
         }
     }
 

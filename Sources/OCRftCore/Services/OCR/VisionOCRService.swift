@@ -24,6 +24,15 @@ public enum VisionOCRError: Error, LocalizedError, Sendable, Equatable {
 
 /// Apple 純正 Vision フレームワークを用いてオフライン文字認識を行うサービス
 public struct VisionOCRService: Sendable {
+    /// アプリが対応する全 5 ロケール向けの標準認識言語コード一覧
+    public static let allSupportedRecognitionLanguages: [String] = [
+        "ja-JP",
+        "en-US",
+        "zh-Hans",
+        "zh-Hant",
+        "ko-KR"
+    ]
+
     /// 認識対象言語の優先リスト
     public let recognitionLanguages: [String]
     /// 言語補正を有効にするかどうか
@@ -41,6 +50,16 @@ public struct VisionOCRService: Sendable {
         self.usesLanguageCorrection = usesLanguageCorrection
     }
 
+    /// 呼び出し時に指定された上書き認識言語リストを考慮し、実際に使用する認識言語配列を返す
+    /// - Parameter overrideLanguages: 呼び出しごとの認識言語リスト（nil または空配列の場合は既定値を使用）
+    /// - Returns: Vision リクエストへ渡す認識言語コード配列
+    public func effectiveRecognitionLanguages(override overrideLanguages: [String]?) -> [String] {
+        if let overrideLanguages, !overrideLanguages.isEmpty {
+            return overrideLanguages
+        }
+        return recognitionLanguages
+    }
+
     /// Vision 座標系（左下原点・正規化 0.0〜1.0）の矩形を左上原点（正規化 0.0〜1.0）へ変換する
     /// - Parameter visionRect: VNRecognizeTextObservation が返す左下原点の正規化 CGRect
     /// - Returns: 左上原点に変換・クランプされた正規化 CGRect
@@ -55,15 +74,19 @@ public struct VisionOCRService: Sendable {
 
     /// 画像バイナリデータから文字認識を実行し、左上原点正規化済みのブロック配列を返す
     /// - Parameter imageData: PNG / JPEG / TIFF / WebP 等の画像バイナリデータ
+    /// - Parameter overrideLanguages: 今回の認識で使用する優先言語リスト（省略時はインスタンス既定値を使用）
     /// - Returns: 認識された RecognizedBlock の配列
-    public func recognizeText(from imageData: Data) async throws -> [RecognizedBlock] {
+    public func recognizeText(
+        from imageData: Data,
+        recognitionLanguages overrideLanguages: [String]? = nil
+    ) async throws -> [RecognizedBlock] {
         // 画像として妥当かを ImageIO で事前検証する
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
               CGImageSourceGetCount(source) > 0 else {
             throw VisionOCRError.invalidImage
         }
 
-        let languages = recognitionLanguages
+        let languages = effectiveRecognitionLanguages(override: overrideLanguages)
         let correction = usesLanguageCorrection
 
         return try await Task.detached(priority: .userInitiated) {
@@ -79,9 +102,13 @@ public struct VisionOCRService: Sendable {
 
     /// CGImage から文字認識を実行し、左上原点正規化済みのブロック配列を返す
     /// - Parameter cgImage: 認識対象の CGImage
+    /// - Parameter overrideLanguages: 今回の認識で使用する優先言語リスト（省略時はインスタンス既定値を使用）
     /// - Returns: 認識された RecognizedBlock の配列
-    public func recognizeText(in cgImage: CGImage) async throws -> [RecognizedBlock] {
-        let languages = recognitionLanguages
+    public func recognizeText(
+        in cgImage: CGImage,
+        recognitionLanguages overrideLanguages: [String]? = nil
+    ) async throws -> [RecognizedBlock] {
+        let languages = effectiveRecognitionLanguages(override: overrideLanguages)
         let correction = usesLanguageCorrection
         let sendableImage = UncheckedSendableImage(image: cgImage)
 

@@ -3,6 +3,35 @@ import Foundation
 import os
 import UniformTypeIdentifiers
 
+/// ドロップされた画像の抽出・受信時に発生する構造化エラー種別
+enum DropImageError: Sendable, Equatable {
+    /// ドロップされたアイテムに読み込める画像が含まれていない
+    case noReadableImage
+    /// 非画像ファイル等で画像を読み込めなかった（ファイル名）
+    case unreadableFile(String)
+    /// ファイルプロミス受信時の一時ディレクトリ作成に失敗した（理由）
+    case tempDirectoryCreationFailed(String)
+    /// ファイルプロミスからの画像受信に失敗した（理由）
+    case receiveFailed(String)
+
+    /// 指定した言語マネージャを用いてローカライズ済みエラーメッセージを生成する
+    /// - Parameter languageManager: ローカライズに使用する言語マネージャ
+    /// - Returns: 現在言語のエラー説明文字列
+    @MainActor
+    func localizedMessage(using languageManager: AppLanguageManager) -> String {
+        switch self {
+        case .noReadableImage:
+            return languageManager.localizedString("error.drop_no_readable_image")
+        case .unreadableFile(let fileName):
+            return languageManager.localizedString("error.image_load_failed", fileName)
+        case .tempDirectoryCreationFailed(let reason):
+            return languageManager.localizedString("error.drop_temp_dir_failed", reason)
+        case .receiveFailed(let reason):
+            return languageManager.localizedString("error.drop_receive_failed", reason)
+        }
+    }
+}
+
 /// ドロップ操作から抽出された画像ソースを表す列挙型
 enum DroppedImageSource: Sendable {
     /// ローカルの画像ファイル URL（ユーザー所有の通常ファイル）
@@ -11,7 +40,9 @@ enum DroppedImageSource: Sendable {
     case temporaryFileURL(URL)
     /// メモリ上に展開された画像バイナリデータ
     case data(Data)
-    /// 読み込めない画像または非対応データだった場合のエラーメッセージ
+    /// 読み込めない画像または非対応データだった場合の構造化エラー
+    case unsupportedError(DropImageError)
+    /// 読み込めない画像または非対応データだった場合のカスタムエラーメッセージ
     case unsupported(String)
 }
 
@@ -179,7 +210,7 @@ enum ImageDropPayloadExtractor {
         }
 
         Task { @MainActor in
-            completion(.unsupported("ドロップされたアイテムに読み込める画像が含まれていません"))
+            completion(.unsupportedError(.noReadableImage))
         }
         return false
     }
@@ -224,9 +255,9 @@ enum ImageDropPayloadExtractor {
             }
 
             if let fallbackNonImageURL {
-                completion(.unsupported("画像を読み込めませんでした: \(fallbackNonImageURL.lastPathComponent)"))
+                completion(.unsupportedError(.unreadableFile(fallbackNonImageURL.lastPathComponent)))
             } else {
-                completion(.unsupported("ドロップされたアイテムに読み込める画像が含まれていません"))
+                completion(.unsupportedError(.noReadableImage))
             }
         }
         return true
@@ -326,7 +357,7 @@ enum ImageDropPayloadExtractor {
             )
         } catch {
             Task { @MainActor in
-                completion(.unsupported("一時ディレクトリの作成に失敗しました: \(error.localizedDescription)"))
+                completion(.unsupportedError(.tempDirectoryCreationFailed(error.localizedDescription)))
             }
             return
         }
@@ -356,7 +387,7 @@ enum ImageDropPayloadExtractor {
             if let error {
                 try? FileManager.default.removeItem(at: destinationDir)
                 Task { @MainActor in
-                    completion(.unsupported("ドロップされた画像の受信に失敗しました: \(error.localizedDescription)"))
+                    completion(.unsupportedError(.receiveFailed(error.localizedDescription)))
                 }
                 return
             }

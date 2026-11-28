@@ -93,11 +93,17 @@ final class OCRftAppTests: XCTestCase {
     }
 
     /// クリップボードに画像がない状態で pasteFromClipboard を呼んでもクラッシュせず案内メッセージが表示されることを検証する
-    func testPasteFromEmptyClipboardShowsNotice() {
+    func testPasteFromEmptyClipboardShowsNotice() throws {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
 
-        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: .ja)
+        defer { cleanupLanguage() }
+
+        let viewModel = OCRDrawerViewModel(
+            clipboardService: ClipboardService(pasteboard: pasteboard),
+            languageManager: languageManager
+        )
         viewModel.pasteFromClipboard()
 
         XCTAssertEqual(viewModel.statusMessage, "クリップボードに画像がありません")
@@ -106,11 +112,17 @@ final class OCRftAppTests: XCTestCase {
     }
 
     /// clearCurrentImage により画像・認識ブロック・ドキュメント・編集テキストがすべて初期化されることを検証する
-    func testClearCurrentImageResetsState() {
+    func testClearCurrentImageResetsState() throws {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
 
-        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: .ja)
+        defer { cleanupLanguage() }
+
+        let viewModel = OCRDrawerViewModel(
+            clipboardService: ClipboardService(pasteboard: pasteboard),
+            languageManager: languageManager
+        )
         viewModel.previewImage = NSImage(size: NSSize(width: 100, height: 100))
         viewModel.recognizedBlocks = [
             RecognizedBlock(text: "テスト", boundingBox: CGRect(x: 0.1, y: 0.1, width: 0.3, height: 0.05))
@@ -254,9 +266,16 @@ final class OCRftAppTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
+        let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: .ja)
+        defer { cleanupLanguage() }
+
         let store = HotKeySettingsStore(userDefaults: defaults)
         let service = MockGlobalHotKeyService()
-        let manager = HotKeyManager(store: store, hotKeyService: service)
+        let manager = HotKeyManager(
+            store: store,
+            hotKeyService: service,
+            languageManager: languageManager
+        )
 
         var triggerCount = 0
         manager.onHotKeyPressed = {
@@ -658,7 +677,13 @@ final class OCRftAppTests: XCTestCase {
         pasteboard.clearContents()
         pasteboard.setData(clipboardPNG, forType: .png)
 
-        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: .ja)
+        defer { cleanupLanguage() }
+
+        let viewModel = OCRDrawerViewModel(
+            clipboardService: ClipboardService(pasteboard: pasteboard),
+            languageManager: languageManager
+        )
 
         // 非対応・壊れた画像データでもクラッシュせずエラー表示になること
         viewModel.applyDroppedImageSource(.unsupported("非対応データテスト"))
@@ -1031,6 +1056,252 @@ final class OCRftAppTests: XCTestCase {
 
         XCTAssertTrue(controller.isPanelVisible)
         XCTAssertNotNil(viewModel.previewImage)
+    }
+
+    /// macOS 優先言語からの対応ロケール解決（日・英・簡体字・繁体字・韓国語）と非対応言語時の英語フォールバックを検証する
+    func testAppSupportedLanguageResolutionAndFallback() {
+        // 単一言語マッチ
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["ja-JP"]), .ja)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["en-GB"]), .en)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["ko-KR"]), .ko)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["zh-Hans-CN"]), .zhHans)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["zh-CN"]), .zhHans)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["zh-SG"]), .zhHans)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["zh"]), .zhHans)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["zh-Hant-TW"]), .zhHant)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["zh-TW"]), .zhHant)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["zh-HK"]), .zhHant)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["zh-MO"]), .zhHant)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["zh_Hant_HK"]), .zhHant)
+
+        // 優先順位の先頭から最初の一致を採用すること
+        XCTAssertEqual(
+            AppSupportedLanguage.resolve(preferredLanguages: ["fr-FR", "ko-KR", "ja-JP"]),
+            .ko
+        )
+        XCTAssertEqual(
+            AppSupportedLanguage.resolve(preferredLanguages: ["de-DE", "zh-Hant-TW", "en-US"]),
+            .zhHant
+        )
+
+        // 非対応言語のみ、または空配列の場合は英語へフォールバックすること
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: ["fr-FR", "de-DE", "es-ES"]), .en)
+        XCTAssertEqual(AppSupportedLanguage.resolve(preferredLanguages: []), .en)
+    }
+
+    /// AppLanguageSettingsStore の既定値・永続化・破損値フォールバックを検証する
+    func testAppLanguageSettingsStorePersistenceAndFallback() throws {
+        let suiteName = "com.sawarame.OCRftTests.languageStore.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppLanguageSettingsStore(userDefaults: defaults)
+
+        // 初回未保存時はシステム設定に従う（.system）を返すこと
+        XCTAssertEqual(store.loadSelection(), .system)
+
+        // すべての選択肢を保存・復元できること
+        for option in AppLanguageSelection.allCases {
+            store.saveSelection(option)
+            XCTAssertEqual(AppLanguageSettingsStore(userDefaults: defaults).loadSelection(), option)
+        }
+
+        // 不正文字列が保存されている場合は安全に .system へフォールバックすること
+        defaults.set("invalid-locale", forKey: "\(AppLanguageSettingsStore.defaultKeyPrefix).selection")
+        XCTAssertEqual(AppLanguageSettingsStore(userDefaults: defaults).loadSelection(), .system)
+    }
+
+    /// AppLanguageManager の設定切替・即時通知・OCR 優先言語配列・ネイティブ表示名を検証する
+    func testAppLanguageManagerImmediateUpdateOCRPriorityAndNativeDisplayNames() throws {
+        let suiteName = "com.sawarame.OCRftTests.languageManager.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppLanguageSettingsStore(userDefaults: defaults)
+        // 非対応言語のみのシステム環境をシミュレートし、system 選択時に英語へフォールバックすることを確認する
+        let manager = AppLanguageManager(
+            store: store,
+            preferredLanguagesProvider: { ["fr-FR", "de-DE"] }
+        )
+
+        XCTAssertEqual(manager.selection, .system)
+        XCTAssertEqual(manager.resolvedLanguage, .en)
+        XCTAssertEqual(manager.ocrRecognitionLanguages.first, "en-US")
+        XCTAssertEqual(manager.displayName(for: .system), "Follow System Settings")
+
+        // 各言語のピッカー表示名は選択中の言語によらずネイティブ表記であること
+        XCTAssertEqual(manager.displayName(for: .ja), "日本語")
+        XCTAssertEqual(manager.displayName(for: .en), "English")
+        XCTAssertEqual(manager.displayName(for: .zhHans), "简体中文")
+        XCTAssertEqual(manager.displayName(for: .zhHant), "繁體中文")
+        XCTAssertEqual(manager.displayName(for: .ko), "한국어")
+
+        var notifiedLanguages: [AppSupportedLanguage] = []
+        let token = manager.addLanguageChangeListener { language in
+            notifiedLanguages.append(language)
+        }
+        defer { manager.removeLanguageChangeListener(token) }
+
+        // 韓国語へ変更すると即時永続化・通知され、OCR 優先言語の先頭が ko-KR になること
+        manager.selection = .ko
+        XCTAssertEqual(manager.resolvedLanguage, .ko)
+        XCTAssertEqual(store.loadSelection(), .ko)
+        XCTAssertEqual(notifiedLanguages, [.ko])
+        XCTAssertEqual(manager.ocrRecognitionLanguages, ["ko-KR", "en-US", "ja-JP", "zh-Hans", "zh-Hant"])
+        XCTAssertEqual(manager.displayName(for: .system), "시스템 설정 따르기")
+
+        // 同値の再代入では重複通知されないこと
+        manager.selection = .ko
+        XCTAssertEqual(notifiedLanguages.count, 1)
+
+        // 簡体字・繁体字・日本語の OCR 認識言語先頭優先と全 5 言語網羅を確認する
+        let allFive = Set(["ja-JP", "en-US", "zh-Hans", "zh-Hant", "ko-KR"])
+
+        manager.selection = .zhHans
+        XCTAssertEqual(manager.ocrRecognitionLanguages.first, "zh-Hans")
+        XCTAssertEqual(Set(manager.ocrRecognitionLanguages), allFive)
+
+        manager.selection = .zhHant
+        XCTAssertEqual(manager.ocrRecognitionLanguages.first, "zh-Hant")
+        XCTAssertEqual(Set(manager.ocrRecognitionLanguages), allFive)
+
+        manager.selection = .ja
+        XCTAssertEqual(manager.ocrRecognitionLanguages.first, "ja-JP")
+        XCTAssertEqual(Set(manager.ocrRecognitionLanguages), allFive)
+
+        // システム設定へ戻すと再び非対応システム言語のフォールバック（英語）へ切り替わること
+        manager.selection = .system
+        XCTAssertEqual(manager.resolvedLanguage, .en)
+    }
+
+    /// アプリバンドルに全 5 ロケールの Localizable.strings が同梱され、全ロケールでキー欠落・空訳がないことを検証する
+    func testAllSupportedLocaleBundlesContainConsistentTranslations() throws {
+        let appBundle = Bundle.main
+        var tablesByLanguage: [AppSupportedLanguage: [String: String]] = [:]
+
+        for language in AppSupportedLanguage.allCases {
+            let lprojPath = try XCTUnwrap(
+                appBundle.path(forResource: language.rawValue, ofType: "lproj"),
+                "OCRft.app バンドル内に \(language.rawValue).lproj が存在すること"
+            )
+            let stringsPath = (lprojPath as NSString).appendingPathComponent("Localizable.strings")
+            let rawDict = try XCTUnwrap(
+                NSDictionary(contentsOfFile: stringsPath) as? [String: String],
+                "\(language.rawValue).lproj/Localizable.strings が辞書として読み込めること"
+            )
+            XCTAssertFalse(rawDict.isEmpty)
+            for (key, value) in rawDict {
+                XCTAssertFalse(
+                    value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    "\(language.rawValue) のキー \(key) の翻訳が空でないこと"
+                )
+            }
+            tablesByLanguage[language] = rawDict
+        }
+
+        let referenceKeys = Set(try XCTUnwrap(tablesByLanguage[.en]?.keys))
+        for language in AppSupportedLanguage.allCases {
+            let keys = Set(try XCTUnwrap(tablesByLanguage[language]?.keys))
+            XCTAssertEqual(
+                keys,
+                referenceKeys,
+                "\(language.rawValue) のキー集合が en と一致すること"
+            )
+        }
+    }
+
+    /// 言語切替時に OCRDrawerViewModel・HotKeyManager・DropTabEdge の表示文言が再起動なしで即座に切り替わることを検証する
+    func testViewModelAndHotKeyManagerDynamicRelocalizationOnLanguageChange() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: .ja)
+        defer { cleanupLanguage() }
+
+        let hotKeySuite = "com.sawarame.OCRftTests.relocHotKey.\(UUID().uuidString)"
+        let hotKeyDefaults = try XCTUnwrap(UserDefaults(suiteName: hotKeySuite))
+        defer { hotKeyDefaults.removePersistentDomain(forName: hotKeySuite) }
+
+        let viewModel = OCRDrawerViewModel(
+            clipboardService: ClipboardService(pasteboard: pasteboard),
+            languageManager: languageManager
+        )
+        let hotKeyService = MockGlobalHotKeyService()
+        let hotKeyManager = HotKeyManager(
+            store: HotKeySettingsStore(userDefaults: hotKeyDefaults),
+            hotKeyService: hotKeyService,
+            languageManager: languageManager
+        )
+
+        // 初期状態（日本語）
+        XCTAssertEqual(viewModel.statusMessage, "画像をドロップするか Cmd+V で貼り付け")
+        XCTAssertEqual(DropTabEdge.left.displayName(using: languageManager), "左端")
+        XCTAssertEqual(DropTabEdge.right.displayName(using: languageManager), "右端")
+
+        // クリップボード空の案内とホットキー未設定・バリデーションエラーを表示したまま英語へ切替
+        viewModel.pasteFromClipboard()
+        XCTAssertEqual(viewModel.statusMessage, "クリップボードに画像がありません")
+
+        hotKeyManager.clearShortcut()
+        XCTAssertEqual(hotKeyManager.shortcutDisplayText, "未設定")
+        hotKeyManager.beginRecording()
+        hotKeyManager.handleRecordedKeyDown(keyCode: UInt32(kVK_ANSI_A), modifierFlags: [])
+        XCTAssertEqual(
+            hotKeyManager.feedbackMessage,
+            "誤動作防止のため、⌘・⌥・⌃ のいずれか 1 つ以上の修飾キーと組み合わせてください。"
+        )
+
+        // 英語へ即時切替
+        languageManager.selection = .en
+        XCTAssertEqual(viewModel.statusMessage, "No image found in clipboard")
+        XCTAssertEqual(hotKeyManager.shortcutDisplayText, "Not Set")
+        XCTAssertEqual(
+            hotKeyManager.feedbackMessage,
+            "To avoid accidental triggers, include at least one modifier key (⌘, ⌥, or ⌃)."
+        )
+        XCTAssertEqual(DropTabEdge.left.displayName(using: languageManager), "Left")
+        XCTAssertEqual(DropTabEdge.right.displayName(using: languageManager), "Right")
+
+        // 韓国語・簡体字・繁体字へ即時切替
+        languageManager.selection = .ko
+        XCTAssertEqual(viewModel.statusMessage, "클립보드에 이미지가 없습니다")
+        XCTAssertEqual(hotKeyManager.shortcutDisplayText, "설정 안 됨")
+
+        languageManager.selection = .zhHans
+        XCTAssertEqual(viewModel.statusMessage, "剪贴板中没有图像")
+        XCTAssertEqual(DropTabEdge.left.displayName(using: languageManager), "左侧")
+
+        languageManager.selection = .zhHant
+        XCTAssertEqual(viewModel.statusMessage, "剪貼簿中沒有圖片")
+        XCTAssertEqual(DropTabEdge.right.displayName(using: languageManager), "右側")
+
+        // ドロップエラーも現在言語で表示されること
+        viewModel.applyDroppedImageSource(.unsupportedError(.noReadableImage))
+        XCTAssertTrue(viewModel.isErrorStatus)
+        XCTAssertEqual(viewModel.statusMessage, "拖放的項目中不包含可讀取的圖片")
+        languageManager.selection = .en
+        XCTAssertEqual(viewModel.statusMessage, "No readable image found in the dropped item")
+    }
+
+    /// テスト間で UserDefaults が干渉しない独立した AppLanguageManager を生成するヘルパー
+    /// - Parameter selection: 初期設定する言語オプション
+    /// - Parameter preferredLanguages: `system` 選択時に使用する優先言語配列
+    /// - Returns: 生成した AppLanguageManager と後始末用クロージャのタプル
+    private func makeIsolatedLanguageManager(
+        selection: AppLanguageSelection,
+        preferredLanguages: [String] = ["ja-JP"]
+    ) throws -> (AppLanguageManager, () -> Void) {
+        let suiteName = "com.sawarame.OCRftTests.isolatedLanguage.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let store = AppLanguageSettingsStore(userDefaults: defaults)
+        store.saveSelection(selection)
+        let manager = AppLanguageManager(
+            store: store,
+            preferredLanguagesProvider: { preferredLanguages }
+        )
+        return (manager, {
+            defaults.removePersistentDomain(forName: suiteName)
+        })
     }
 
     /// 単体テスト用に 4x4 ピクセルの有効な PNG 画像バイナリを生成する

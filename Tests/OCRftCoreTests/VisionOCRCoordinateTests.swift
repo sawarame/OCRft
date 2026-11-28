@@ -49,4 +49,24 @@ struct VisionOCRCoordinateTests {
             _ = try await service.recognizeText(from: corruptedData)
         }
     }
+
+    /// 認識言語の上書き指定・空配列フォールバック・全 5 ロケール標準リストを検証する
+    @Test("認識言語の上書き解決と既定値フォールバック")
+    func effectiveRecognitionLanguagesOverrideAndFallback() {
+        let service = VisionOCRService(recognitionLanguages: ["ja-JP", "en-US"])
+
+        // 上書きなし・空配列ではインスタンス既定値が返ること
+        #expect(service.effectiveRecognitionLanguages(override: nil) == ["ja-JP", "en-US"])
+        #expect(service.effectiveRecognitionLanguages(override: []) == ["ja-JP", "en-US"])
+
+        // 上書き指定がある場合は指定順序がそのまま採用されること
+        let koreanPriority = ["ko-KR", "en-US", "ja-JP", "zh-Hans", "zh-Hant"]
+        #expect(service.effectiveRecognitionLanguages(override: koreanPriority) == koreanPriority)
+
+        // 全対応言語リストに日・英・簡体字・繁体字・韓国語が含まれること
+        #expect(
+            Set(VisionOCRService.allSupportedRecognitionLanguages)
+                == Set(["ja-JP", "en-US", "zh-Hans", "zh-Hant", "ko-KR"])
+        )
+    }
 }

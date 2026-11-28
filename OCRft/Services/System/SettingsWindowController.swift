@@ -1,16 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// グローバルショートカットおよび画面端ドロップタブを設定するための専用設定ウィンドウコントローラ
+/// グローバルショートカット・画面端ドロップタブ・表示言語を設定するための専用設定ウィンドウコントローラ
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
-    /// 設定ウィンドウの標準サイズ
-    private static let windowSize = NSSize(width: 460, height: 470)
+    /// 設定ウィンドウの標準サイズ（多言語テキストが見切れない余裕を持たせたサイズ）
+    private static let windowSize = NSSize(width: 480, height: 600)
 
     /// グローバルショートカット管理マネージャ
     private let hotKeyManager: HotKeyManager
     /// 画面端ドロップタブ設定管理マネージャ
     private let dropTabSettingsManager: DropTabSettingsManager
+    /// 表示言語管理マネージャ
+    private let languageManager: AppLanguageManager
+    /// 言語変更リスナー解除用トークン
+    private var languageObserverToken: UUID?
     /// 設定表示用の NSWindow インスタンス
     private var window: NSWindow?
     /// 録音中およびウィンドウ閉じるショートカットを処理するローカルイベントモニター
@@ -19,13 +23,24 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// SettingsWindowController を初期化する
     /// - Parameter hotKeyManager: 共有する HotKeyManager インスタンス
     /// - Parameter dropTabSettingsManager: 共有する DropTabSettingsManager インスタンス
+    /// - Parameter languageManager: 共有する AppLanguageManager インスタンス
     init(
         hotKeyManager: HotKeyManager,
-        dropTabSettingsManager: DropTabSettingsManager = DropTabSettingsManager()
+        dropTabSettingsManager: DropTabSettingsManager = DropTabSettingsManager(),
+        languageManager: AppLanguageManager = AppLanguageManager()
     ) {
         self.hotKeyManager = hotKeyManager
         self.dropTabSettingsManager = dropTabSettingsManager
+        self.languageManager = languageManager
         super.init()
+        self.languageObserverToken = self.languageManager.addLanguageChangeListener { [weak self] _ in
+            self?.updateLocalizedWindowTitle()
+        }
+    }
+
+    /// 設定ウィンドウのタイトルを現在言語へ即時更新する
+    func updateLocalizedWindowTitle() {
+        window?.title = languageManager.localizedString("settings.window_title")
     }
 
     /// 設定ウィンドウを他アプリおよびフローティングドロワーより確実に前面表示し、キーフォーカスを取得する
@@ -34,6 +49,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             setupWindow()
         }
         guard let window else { return }
+
+        updateLocalizedWindowTitle()
 
         if !window.isVisible {
             positionWindowCentered(window)
@@ -45,8 +62,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.orderFrontRegardless()
     }
 
-    /// 設定ウィンドウとローカルキーボードモニターを明示的にクリーンアップする
+    /// 設定ウィンドウとローカルキーボードモニターおよび言語変更リスナーを明示的にクリーンアップする
     func cleanup() {
+        if let token = languageObserverToken {
+            languageManager.removeLanguageChangeListener(token)
+            languageObserverToken = nil
+        }
         if hotKeyManager.isRecording {
             hotKeyManager.cancelRecording()
         }
@@ -82,7 +103,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        settingsWindow.title = "OCRft 設定"
+        settingsWindow.title = languageManager.localizedString("settings.window_title")
         // フローティングドロワー（.floating）の背後に隠れないよう同レベルに設定する
         settingsWindow.level = .floating
         settingsWindow.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -92,7 +113,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         let rootView = SettingsView(
             hotKeyManager: hotKeyManager,
-            dropTabSettingsManager: dropTabSettingsManager
+            dropTabSettingsManager: dropTabSettingsManager,
+            languageManager: languageManager
         )
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = contentRect
