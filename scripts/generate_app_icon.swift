@@ -5,9 +5,15 @@
 //
 // 【概要】
 // OCRft のコア価値である「画像からの文字読み取り（OCR）」と
-// 「構造化テキスト（Markdown / HTML / Text）への変換」をミニマルな幾何学造形で表現した
+// 「構造化テキスト（Markdown / HTML / Text）への変換」を極限までシンプルな幾何学造形で表現した
 // macOS 用 AppIcon（全 10 スロット、16×16px 〜 1024×1024px、sRGB・透過付き PNG）を
 // macOS 標準フレームワーク（Foundation / CoreGraphics / ImageIO）のみで生成します。
+//
+// 【デザイン構成】
+// - ダークスレート〜ディープネイビー基調の連続曲率スクワークル背景（824×824、四辺 100px 余白）
+// - 中央を横切るシアン〜ブルーの水平スキャンラインと繊細なグロー
+// - 上側: 枠線のない控えめな認識対象（抽象画像ブロック＋未変換バー）
+// - 下側: 高コントラストな構造化テキスト行（見出しバー＋インデント／リストバー）
 //
 // 【実行前提】
 // - macOS 標準環境（Swift が利用可能であること。外部パッケージ・CLI 依存なし）
@@ -118,6 +124,8 @@ struct OCRftAppIconRenderer {
     private static let squircleCornerReach: CGFloat = 238.0
     /// 連続曲率スクワークルの制御点係数
     private static let squircleHandleFactor: CGFloat = 0.72
+    /// 水平スキャンラインの中心 Y 座標（1024 基準）
+    private static let scanBeamY: CGFloat = 486.0
 
     /// 描画に使用する sRGB カラースペース
     let colorSpace: CGColorSpace
@@ -160,7 +168,7 @@ struct OCRftAppIconRenderer {
         // 1. スクワークル本体の外側ドロップシャドウを描画する
         drawOuterDropShadow(in: context, path: bodyPath, scale: scale, tier: tier)
 
-        // 2. スクワークル本体内へクリップして背景グラデーション・光沢・モチーフを描画する
+        // 2. スクワークル本体内へクリップして背景・ミニマルモチーフ・光沢を描画する
         context.saveGState()
         context.addPath(bodyPath)
         context.clip()
@@ -169,7 +177,6 @@ struct OCRftAppIconRenderer {
         drawUpperRawRegion(in: context, tier: tier)
         drawLowerStructuredRegion(in: context, tier: tier)
         drawScanBeamAndGlow(in: context, scale: scale, tier: tier)
-        drawViewfinderBrackets(in: context, scale: scale, tier: tier)
         drawInnerRimHighlight(in: context, tier: tier)
 
         context.restoreGState()
@@ -372,7 +379,7 @@ struct OCRftAppIconRenderer {
             }
         }
 
-        // スキャンライン背面から滲むシアン〜ブルーの柔らかな環境グロー（startRadius = 0 で中央欠けを防止）
+        // スキャンライン背面から滲むシアン〜ブルーの柔らかな環境グロー
         let ambientAlpha: CGFloat = (tier == .small || tier == .tiny) ? 0.24 : 0.20
         let glowColors = [
             hexColor(0x06B6D4, alpha: ambientAlpha),
@@ -387,91 +394,98 @@ struct OCRftAppIconRenderer {
         ) {
             context.drawRadialGradient(
                 glowGradient,
-                startCenter: CGPoint(x: 512.0, y: 492.0),
+                startCenter: CGPoint(x: 512.0, y: Self.scanBeamY),
                 startRadius: 0.0,
-                endCenter: CGPoint(x: 512.0, y: 492.0),
-                endRadius: 360.0,
+                endCenter: CGPoint(x: 512.0, y: Self.scanBeamY),
+                endRadius: 380.0,
                 options: []
             )
         }
     }
 
-    /// スキャンライン上側の「認識対象（未変換の画像・抽象テキスト領域）」を描画する
+    /// スキャンライン上側の「認識対象（枠線のないシンプルな画像・未変換テキスト要素）」を描画する
     /// - Parameter context: 描画先の CGContext
     /// - Parameter tier: 光学ディテール段階
     private func drawUpperRawRegion(in context: CGContext, tier: OpticalDetailTier) {
         switch tier {
         case .large, .medium:
-            // 未変換コンテンツを包む淡い半透明の認識カード領域
-            let cardRect = CGRect(x: 318.0, y: 314.0, width: 388.0, height: 140.0)
-            let cardPath = CGPath(
-                roundedRect: cardRect,
-                cornerWidth: 24.0,
-                cornerHeight: 24.0,
-                transform: nil
-            )
-            context.saveGState()
-            context.setFillColor(hexColor(0xBAE6FD, alpha: 0.085))
-            context.addPath(cardPath)
-            context.fillPath()
-
-            context.setStrokeColor(hexColor(0xBAE6FD, alpha: 0.18))
-            context.setLineWidth(tier == .large ? 3.5 : 5.0)
-            context.addPath(cardPath)
-            context.strokePath()
-            context.restoreGState()
-
-            // 左側: 画像素材を象徴するミニマルな角丸サムネイル幾何学ブロック
-            let thumbRect = CGRect(x: 344.0, y: 340.0, width: 88.0, height: 88.0)
+            // 左側: 枠線のないミニマルな角丸サムネイル幾何学ブロック（x: 272..396）
+            let thumbRect = CGRect(x: 272.0, y: 294.0, width: 124.0, height: 124.0)
             let thumbPath = CGPath(
                 roundedRect: thumbRect,
-                cornerWidth: 18.0,
-                cornerHeight: 18.0,
+                cornerWidth: 28.0,
+                cornerHeight: 28.0,
                 transform: nil
             )
             context.saveGState()
-            context.setFillColor(hexColor(0x93C5FD, alpha: 0.20))
+            context.setFillColor(hexColor(0x93C5FD, alpha: 0.18))
             context.addPath(thumbPath)
             context.fillPath()
 
-            // サムネイル内の抽象的な山シルエットと光の丸（文字を使わず「画像」を直感的に伝える）
+            // サムネイル内のシンプルな山シルエットと光の丸（文字を使わず「画像」を直感的に伝える）
             context.addPath(thumbPath)
             context.clip()
 
             let mountain = CGMutablePath()
-            mountain.move(to: CGPoint(x: 340.0, y: 428.0))
-            mountain.addLine(to: CGPoint(x: 374.0, y: 388.0))
-            mountain.addLine(to: CGPoint(x: 396.0, y: 408.0))
-            mountain.addLine(to: CGPoint(x: 416.0, y: 382.0))
-            mountain.addLine(to: CGPoint(x: 438.0, y: 428.0))
+            mountain.move(to: CGPoint(x: 266.0, y: 418.0))
+            mountain.addLine(to: CGPoint(x: 314.0, y: 362.0))
+            mountain.addLine(to: CGPoint(x: 344.0, y: 390.0))
+            mountain.addLine(to: CGPoint(x: 372.0, y: 356.0))
+            mountain.addLine(to: CGPoint(x: 404.0, y: 418.0))
             mountain.closeSubpath()
-            context.setFillColor(hexColor(0xBAE6FD, alpha: 0.34))
+            context.setFillColor(hexColor(0xBAE6FD, alpha: 0.30))
             context.addPath(mountain)
             context.fillPath()
 
-            let sunRect = CGRect(x: 398.0, y: 356.0, width: 16.0, height: 16.0)
-            context.setFillColor(hexColor(0xE0F2FE, alpha: 0.42))
+            let sunRect = CGRect(x: 348.0, y: 316.0, width: 22.0, height: 22.0)
+            context.setFillColor(hexColor(0xE0F2FE, alpha: 0.38))
             context.fillEllipse(in: sunRect)
             context.restoreGState()
 
-            // 右側: 読み取り途中の淡い未変換テキスト行（下側の鮮明な構造化バーとのコントラストを作る）
-            let rawBarAlpha: CGFloat = (tier == .large) ? 0.36 : 0.42
-            let rawBars: [(CGRect, CGFloat)] = [
-                (CGRect(x: 454.0, y: 348.0, width: 222.0, height: 18.0), 0.42),
-                (CGRect(x: 454.0, y: 378.0, width: 174.0, height: 16.0), rawBarAlpha),
-                (CGRect(x: 454.0, y: 406.0, width: 204.0, height: 16.0), rawBarAlpha * 0.85)
-            ]
-            for (rect, alpha) in rawBars {
-                fillRoundedBar(in: context, rect: rect, color: hexColor(0xCBE7FF, alpha: alpha))
-            }
+            // 右側: 2 本の控えめな未変換バー（下側の鮮やかな構造化バーとの対比を際立たせる）
+            let barHeight: CGFloat = (tier == .large) ? 28.0 : 32.0
+            fillRoundedBar(
+                in: context,
+                rect: CGRect(x: 432.0, y: 316.0, width: 320.0, height: barHeight),
+                color: hexColor(0xCBE7FF, alpha: 0.36)
+            )
+            fillRoundedBar(
+                in: context,
+                rect: CGRect(x: 432.0, y: 372.0, width: 228.0, height: barHeight),
+                color: hexColor(0xCBE7FF, alpha: 0.28)
+            )
 
         case .small:
-            // 32px 向け: 抽象画像ブロック＋間隔を広げた 2 本の未変換バーで明快に表現する
-            let thumbRect = CGRect(x: 304.0, y: 318.0, width: 112.0, height: 112.0)
+            // 32px 向け: 余白を活かしたシンプルな画像ブロック＋2 本の未変換バー
+            let thumbRect = CGRect(x: 256.0, y: 284.0, width: 136.0, height: 136.0)
             let thumbPath = CGPath(
                 roundedRect: thumbRect,
-                cornerWidth: 26.0,
-                cornerHeight: 26.0,
+                cornerWidth: 32.0,
+                cornerHeight: 32.0,
+                transform: nil
+            )
+            context.setFillColor(hexColor(0x93C5FD, alpha: 0.32))
+            context.addPath(thumbPath)
+            context.fillPath()
+
+            fillRoundedBar(
+                in: context,
+                rect: CGRect(x: 430.0, y: 298.0, width: 338.0, height: 42.0),
+                color: hexColor(0xCBE7FF, alpha: 0.42)
+            )
+            fillRoundedBar(
+                in: context,
+                rect: CGRect(x: 430.0, y: 372.0, width: 244.0, height: 40.0),
+                color: hexColor(0xCBE7FF, alpha: 0.34)
+            )
+
+        case .tiny:
+            // 16px 向け: 画像ブロック＋1 本の未変換バーで最小構成に絞る
+            let thumbRect = CGRect(x: 248.0, y: 276.0, width: 148.0, height: 136.0)
+            let thumbPath = CGPath(
+                roundedRect: thumbRect,
+                cornerWidth: 34.0,
+                cornerHeight: 34.0,
                 transform: nil
             )
             context.setFillColor(hexColor(0x93C5FD, alpha: 0.36))
@@ -480,32 +494,8 @@ struct OCRftAppIconRenderer {
 
             fillRoundedBar(
                 in: context,
-                rect: CGRect(x: 448.0, y: 322.0, width: 264.0, height: 34.0),
-                color: hexColor(0xCBE7FF, alpha: 0.46)
-            )
-            fillRoundedBar(
-                in: context,
-                rect: CGRect(x: 448.0, y: 392.0, width: 196.0, height: 34.0),
-                color: hexColor(0xCBE7FF, alpha: 0.38)
-            )
-
-        case .tiny:
-            // 16px 向け: スキャンライン上側に 1 塊の淡い抽象画像バーを配置し、下側との対比を鮮明にする
-            let thumbRect = CGRect(x: 310.0, y: 316.0, width: 116.0, height: 100.0)
-            let thumbPath = CGPath(
-                roundedRect: thumbRect,
-                cornerWidth: 26.0,
-                cornerHeight: 26.0,
-                transform: nil
-            )
-            context.setFillColor(hexColor(0x93C5FD, alpha: 0.38))
-            context.addPath(thumbPath)
-            context.fillPath()
-
-            fillRoundedBar(
-                in: context,
-                rect: CGRect(x: 462.0, y: 334.0, width: 248.0, height: 64.0),
-                color: hexColor(0xCBE7FF, alpha: 0.46)
+                rect: CGRect(x: 440.0, y: 304.0, width: 336.0, height: 78.0),
+                color: hexColor(0xCBE7FF, alpha: 0.42)
             )
         }
     }
@@ -518,25 +508,25 @@ struct OCRftAppIconRenderer {
         case .large, .medium:
             let barBoost: CGFloat = (tier == .medium) ? 4.0 : 0.0
 
-            // 1 行目: 見出しマーカー（シアン）＋高コントラストなホワイト見出しバー（右端 706 で上段カードと整列）
+            // 1 行目: 見出しマーカー（シアン）＋高コントラストなホワイト見出しバー（左右端 272..752 で整列）
             let markerRect = CGRect(
-                x: 318.0,
-                y: 544.0,
-                width: 34.0,
-                height: 32.0 + barBoost
+                x: 272.0,
+                y: 554.0,
+                width: 40.0,
+                height: 40.0 + barBoost
             )
             fillRoundedBar(
                 in: context,
                 rect: markerRect,
-                cornerRadius: 11.0,
+                cornerRadius: 14.0,
                 color: hexColor(0x38BDF8, alpha: 1.0)
             )
 
             let headingRect = CGRect(
-                x: 370.0,
-                y: 544.0,
-                width: 336.0,
-                height: 32.0 + barBoost
+                x: 336.0,
+                y: 554.0,
+                width: 416.0,
+                height: 40.0 + barBoost
             )
             fillLinearGradientBar(
                 in: context,
@@ -546,29 +536,29 @@ struct OCRftAppIconRenderer {
             )
 
             // 2 行目: インデントされた構造化リスト要素（ドット＋アイスブルーバー）
-            let dot1Size: CGFloat = 24.0 + barBoost * 0.5
-            let dot1Rect = CGRect(x: 372.0, y: 608.0, width: dot1Size, height: dot1Size)
+            let dotSize: CGFloat = 30.0 + barBoost * 0.5
+            let dot1Rect = CGRect(x: 338.0, y: 632.0, width: dotSize, height: dotSize)
             context.setFillColor(hexColor(0x67E8F9, alpha: 0.96))
             context.fillEllipse(in: dot1Rect)
 
             let line2Rect = CGRect(
-                x: 414.0,
-                y: 607.0,
-                width: 292.0,
-                height: 26.0 + barBoost
+                x: 392.0,
+                y: 630.0,
+                width: 360.0,
+                height: 34.0 + barBoost
             )
-            fillRoundedBar(in: context, rect: line2Rect, color: hexColor(0xDCF0FF, alpha: 0.94))
+            fillRoundedBar(in: context, rect: line2Rect, color: hexColor(0xDCF0FF, alpha: 0.95))
 
             // 3 行目: インデントされた 2 つ目の構造化要素（ドット＋やや短めのバーで階層リズムを作る）
-            let dot2Rect = CGRect(x: 372.0, y: 664.0, width: dot1Size, height: dot1Size)
+            let dot2Rect = CGRect(x: 338.0, y: 698.0, width: dotSize, height: dotSize)
             context.setFillColor(hexColor(0x38BDF8, alpha: 0.92))
             context.fillEllipse(in: dot2Rect)
 
             let line3Rect = CGRect(
-                x: 414.0,
-                y: 663.0,
-                width: 224.0,
-                height: 26.0 + barBoost
+                x: 392.0,
+                y: 696.0,
+                width: 272.0,
+                height: 34.0 + barBoost
             )
             fillRoundedBar(in: context, rect: line3Rect, color: hexColor(0xB8DCFF, alpha: 0.88))
 
@@ -576,31 +566,31 @@ struct OCRftAppIconRenderer {
             // 32px 向け: 2 段の太い構造化バー（見出し＋インデント行）で確実に視認できるようにする
             fillRoundedBar(
                 in: context,
-                rect: CGRect(x: 304.0, y: 560.0, width: 416.0, height: 50.0),
+                rect: CGRect(x: 256.0, y: 562.0, width: 512.0, height: 60.0),
                 color: hexColor(0xFFFFFF, alpha: 0.98)
             )
 
-            let dotRect = CGRect(x: 344.0, y: 650.0, width: 46.0, height: 46.0)
+            let dotRect = CGRect(x: 312.0, y: 668.0, width: 54.0, height: 54.0)
             context.setFillColor(hexColor(0x38BDF8, alpha: 1.0))
             context.fillEllipse(in: dotRect)
 
             fillRoundedBar(
                 in: context,
-                rect: CGRect(x: 414.0, y: 652.0, width: 294.0, height: 44.0),
+                rect: CGRect(x: 396.0, y: 670.0, width: 372.0, height: 52.0),
                 color: hexColor(0xD8EEFF, alpha: 0.95)
             )
 
         case .tiny:
-            // 16px 向け: 十分な間隔を確保した太い見出しバー＋短いインデントバーで潰れを防止する
+            // 16px 向け: 十分な上下余白とコントラストを確保した太い見出しバー＋インデントバー
             fillRoundedBar(
                 in: context,
-                rect: CGRect(x: 308.0, y: 568.0, width: 408.0, height: 58.0),
+                rect: CGRect(x: 248.0, y: 572.0, width: 528.0, height: 74.0),
                 color: hexColor(0xFFFFFF, alpha: 0.98)
             )
 
             fillRoundedBar(
                 in: context,
-                rect: CGRect(x: 380.0, y: 678.0, width: 260.0, height: 52.0),
+                rect: CGRect(x: 344.0, y: 694.0, width: 432.0, height: 66.0),
                 color: hexColor(0xBAE6FD, alpha: 0.94)
             )
         }
@@ -615,7 +605,7 @@ struct OCRftAppIconRenderer {
         scale: CGFloat,
         tier: OpticalDetailTier
     ) {
-        let beamY: CGFloat = 492.0
+        let beamY = Self.scanBeamY
         let beamMinX: CGFloat
         let beamMaxX: CGFloat
         let outerHeight: CGFloat
@@ -624,38 +614,38 @@ struct OCRftAppIconRenderer {
 
         switch tier {
         case .large:
-            beamMinX = 204.0
-            beamMaxX = 820.0
-            outerHeight = 16.0
-            coreHeight = 6.5
-            glowBlur = 24.0
+            beamMinX = 196.0
+            beamMaxX = 828.0
+            outerHeight = 18.0
+            coreHeight = 7.0
+            glowBlur = 26.0
         case .medium:
-            beamMinX = 200.0
-            beamMaxX = 824.0
-            outerHeight = 22.0
-            coreHeight = 9.0
+            beamMinX = 192.0
+            beamMaxX = 832.0
+            outerHeight = 24.0
+            coreHeight = 10.0
             glowBlur = 20.0
         case .small:
-            beamMinX = 188.0
-            beamMaxX = 836.0
-            outerHeight = 40.0
-            coreHeight = 16.0
+            beamMinX = 184.0
+            beamMaxX = 840.0
+            outerHeight = 44.0
+            coreHeight = 18.0
             glowBlur = 14.0
         case .tiny:
-            beamMinX = 182.0
-            beamMaxX = 842.0
-            outerHeight = 56.0
-            coreHeight = 24.0
+            beamMinX = 176.0
+            beamMaxX = 848.0
+            outerHeight = 62.0
+            coreHeight = 26.0
             glowBlur = 10.0
         }
 
         // スキャンライン上方向への光学スキャン帯（楕円クリップで左右端を柔らかく溶け込ませる）
         if tier == .large || tier == .medium {
             let washRect = CGRect(
-                x: 256.0,
-                y: beamY - 94.0,
-                width: 512.0,
-                height: 94.0
+                x: 236.0,
+                y: beamY - 96.0,
+                width: 552.0,
+                height: 96.0
             )
             let washColors = [
                 hexColor(0x22D3EE, alpha: 0.0),
@@ -670,10 +660,10 @@ struct OCRftAppIconRenderer {
             ) {
                 context.saveGState()
                 let softMaskRect = CGRect(
-                    x: 268.0,
-                    y: beamY - 94.0,
-                    width: 488.0,
-                    height: 188.0
+                    x: 248.0,
+                    y: beamY - 96.0,
+                    width: 528.0,
+                    height: 192.0
                 )
                 context.clip(to: washRect)
                 context.addEllipse(in: softMaskRect)
@@ -748,123 +738,6 @@ struct OCRftAppIconRenderer {
             height: coreHeight
         )
         fillRoundedBar(in: context, rect: coreRect, color: hexColor(0xF0FDFF, alpha: 0.98))
-    }
-
-    /// 4 隅の角丸ブラケット（ビューファインダー／スキャン枠）を描画する
-    /// - Parameter context: 描画先の CGContext
-    /// - Parameter scale: 1024 基準座標から実ピクセルへの拡大率
-    /// - Parameter tier: 光学ディテール段階
-    private func drawViewfinderBrackets(
-        in context: CGContext,
-        scale: CGFloat,
-        tier: OpticalDetailTier
-    ) {
-        let frameRect: CGRect
-        let cornerRadius: CGFloat
-        let armLength: CGFloat
-        let lineWidth: CGFloat
-
-        switch tier {
-        case .large:
-            frameRect = CGRect(x: 244.0, y: 244.0, width: 536.0, height: 536.0)
-            cornerRadius = 46.0
-            armLength = 112.0
-            lineWidth = 30.0
-        case .medium:
-            frameRect = CGRect(x: 236.0, y: 236.0, width: 552.0, height: 552.0)
-            cornerRadius = 46.0
-            armLength = 118.0
-            lineWidth = 38.0
-        case .small:
-            frameRect = CGRect(x: 218.0, y: 218.0, width: 588.0, height: 588.0)
-            cornerRadius = 50.0
-            armLength = 136.0
-            lineWidth = 54.0
-        case .tiny:
-            frameRect = CGRect(x: 206.0, y: 206.0, width: 612.0, height: 612.0)
-            cornerRadius = 52.0
-            armLength = 148.0
-            lineWidth = 62.0
-        }
-
-        let minX = frameRect.minX
-        let maxX = frameRect.maxX
-        let minY = frameRect.minY
-        let maxY = frameRect.maxY
-
-        let bracketsPath = CGMutablePath()
-
-        // 左上ブラケット
-        bracketsPath.move(to: CGPoint(x: minX, y: minY + armLength))
-        bracketsPath.addArc(
-            tangent1End: CGPoint(x: minX, y: minY),
-            tangent2End: CGPoint(x: minX + armLength, y: minY),
-            radius: cornerRadius
-        )
-        bracketsPath.addLine(to: CGPoint(x: minX + armLength, y: minY))
-
-        // 右上ブラケット
-        bracketsPath.move(to: CGPoint(x: maxX - armLength, y: minY))
-        bracketsPath.addArc(
-            tangent1End: CGPoint(x: maxX, y: minY),
-            tangent2End: CGPoint(x: maxX, y: minY + armLength),
-            radius: cornerRadius
-        )
-        bracketsPath.addLine(to: CGPoint(x: maxX, y: minY + armLength))
-
-        // 右下ブラケット
-        bracketsPath.move(to: CGPoint(x: maxX, y: maxY - armLength))
-        bracketsPath.addArc(
-            tangent1End: CGPoint(x: maxX, y: maxY),
-            tangent2End: CGPoint(x: maxX - armLength, y: maxY),
-            radius: cornerRadius
-        )
-        bracketsPath.addLine(to: CGPoint(x: maxX - armLength, y: maxY))
-
-        // 左下ブラケット
-        bracketsPath.move(to: CGPoint(x: minX + armLength, y: maxY))
-        bracketsPath.addArc(
-            tangent1End: CGPoint(x: minX, y: maxY),
-            tangent2End: CGPoint(x: minX, y: maxY - armLength),
-            radius: cornerRadius
-        )
-        bracketsPath.addLine(to: CGPoint(x: minX, y: maxY - armLength))
-
-        // ブラケットを立体的に浮かせる微細なシャドウを付与した上でグラデーションストロークを描画する
-        context.saveGState()
-        if tier == .large {
-            context.setShadow(
-                offset: CGSize(width: 0, height: -5.0 * scale),
-                blur: 10.0 * scale,
-                color: hexColor(0x020817, alpha: 0.45)
-            )
-        }
-        context.setLineWidth(lineWidth)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.addPath(bracketsPath)
-        context.replacePathWithStrokedPath()
-        context.clip()
-
-        let bracketColors = [
-            hexColor(0xFFFFFF, alpha: 0.98),
-            hexColor(0xE0F2FE, alpha: 0.96),
-            hexColor(0xBAE6FD, alpha: 0.94)
-        ] as CFArray
-        let bracketLocations: [CGFloat] = [0.0, 0.55, 1.0]
-        if let bracketGradient = CGGradient(
-            colorsSpace: colorSpace,
-            colors: bracketColors,
-            locations: bracketLocations
-        ) {
-            context.drawLinearGradient(
-                bracketGradient,
-                start: CGPoint(x: 512.0, y: minY - lineWidth),
-                end: CGPoint(x: 512.0, y: maxY + lineWidth),
-                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
-            )
-        }
-        context.restoreGState()
     }
 
     /// スクワークル外周に繊細な内側リムハイライトを描画し、ダーク背景上でも輪郭を引き締める
