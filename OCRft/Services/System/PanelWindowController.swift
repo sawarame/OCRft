@@ -62,7 +62,6 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         let styleMask: NSWindow.StyleMask = [
             .titled,
             .closable,
-            .fullSizeContentView,
             .utilityWindow
         ]
         let drawerPanel = FloatingDrawerPanel(
@@ -88,9 +87,6 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
             viewModel: viewModel,
             onCopyAndClose: { [weak self] in
                 self?.copyAndClosePanel()
-            },
-            onClose: { [weak self] in
-                self?.hidePanel()
             },
             onOpenFile: { [weak self] in
                 self?.openFileDialog()

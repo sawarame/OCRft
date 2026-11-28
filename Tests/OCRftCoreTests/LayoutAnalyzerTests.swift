@@ -209,4 +209,76 @@ struct LayoutAnalyzerTests {
         #expect(doc.html.contains("<th>Key &lt;A&amp;B&gt;</th>"))
         #expect(doc.html.contains("<td>&quot;quote&quot;</td>"))
     }
+
+    /// 画面幅で折り返された 2 行見出し（2 行目のボックス高さがディセンダ差でわずかに小さい場合を含む）が 1 つの見出しとして結合されることを検証する
+    @Test("折り返された複数行見出しの結合")
+    func mergesWrappedMultiLineHeading() {
+        let blocks = [
+            // 折り返された見出し（1 行目はディセンダありで高さ 0.045、2 行目は高さ 0.0376 ≒ 0.835 倍・行間密接）
+            makeBlock("docs（typing）：日本語変換タイピングに従来ソフトとの違いと実践的価値を伝える", x: 0.02, y: 0.05, w: 0.96, h: 0.045),
+            makeBlock("アピール文を追加", x: 0.02, y: 0.095, w: 0.25, h: 0.0376),
+            // 見出しの下の通常本文（最頻値 0.03）
+            makeBlock("本文1行目の説明テキストです。", x: 0.02, y: 0.19, w: 0.80, h: 0.03),
+            makeBlock("本文2行目の説明テキストです。", x: 0.02, y: 0.23, w: 0.75, h: 0.03),
+            makeBlock("本文3行目の説明テキストです。", x: 0.02, y: 0.27, w: 0.70, h: 0.03)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.structureType == .document)
+        #expect(doc.metadata.headingCount == 1)
+        #expect(doc.markdown.contains("## docs（typing）：日本語変換タイピングに従来ソフトとの違いと実践的価値を伝えるアピール文を追加"))
+        #expect(doc.html.contains("<h2>docs（typing）：日本語変換タイピングに従来ソフトとの違いと実践的価値を伝えるアピール文を追加</h2>"))
+        // 本文は見出しに吸い込まれず段落として独立していること
+        #expect(doc.html.contains("<p>本文1行目の説明テキストです。"))
+    }
+
+    /// 両方の行が見出しサイズを満たす英語の折り返し見出しがスペース区切りで 1 つの見出しに結合されることを検証する
+    @Test("英語の折り返し見出しの結合")
+    func mergesWrappedEnglishHeadingWithSpace() {
+        let blocks = [
+            makeBlock("Building Offline Native macOS", x: 0.05, y: 0.05, w: 0.88, h: 0.05),
+            makeBlock("Utilities with Vision", x: 0.05, y: 0.11, w: 0.55, h: 0.049),
+            makeBlock("Body line 1.", x: 0.05, y: 0.22, w: 0.60, h: 0.03),
+            makeBlock("Body line 2.", x: 0.05, y: 0.26, w: 0.60, h: 0.03),
+            makeBlock("Body line 3.", x: 0.05, y: 0.30, w: 0.60, h: 0.03)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.metadata.headingCount == 1)
+        #expect(doc.markdown.contains("## Building Offline Native macOS Utilities with Vision"))
+        #expect(doc.html.contains("<h2>Building Offline Native macOS Utilities with Vision</h2>"))
+    }
+
+    /// 見出し 2 行のみの切り抜き画像でディセンダ差により 1 行目高さが 2 行目の 1.3 倍になった場合も 1 つの見出しへ結合されることを検証する
+    @Test("2 行切り抜き見出しのディセンダ差を含む折り返し結合")
+    func mergesCroppedTwoLineHeadingDespiteDescenderHeightDiff() {
+        let blocks = [
+            makeBlock("docs（typing）：日本語変換タイピングに従来ソフトとの違いと実践的価値を伝える", x: 0.0, y: 0.05, w: 0.996, h: 0.55),
+            makeBlock("アピール文を追加 ・", x: 0.0, y: 0.55, w: 0.25, h: 0.42)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.metadata.headingCount == 1)
+        #expect(doc.markdown == "## docs（typing）：日本語変換タイピングに従来ソフトとの違いと実践的価値を伝えるアピール文を追加 ・")
+    }
+
+    /// 段落内で右端まで達した折り返し行は 1 行に結合され、文末句点や短い行の意図的な改行は維持されることを検証する
+    @Test("段落の自動折り返し結合と意図的改行の維持")
+    func distinguishesSoftWrapFromIntentionalLineBreakInParagraph() {
+        let blocks = [
+            // 右端 0.96 まで到達し終端記号なし → 自動折り返しとして次行と結合される
+            makeBlock("画面幅の都合で右端まで到達して自動的に折り返", x: 0.04, y: 0.10, w: 0.92, h: 0.03),
+            makeBlock("された文章です。", x: 0.04, y: 0.14, w: 0.28, h: 0.03),
+            // 直前の行が句点「。」で終わり、しかも幅が短い → 意図的な改行として別行を維持する
+            makeBlock("こちらは意図的に改行された次の行です。", x: 0.04, y: 0.18, w: 0.62, h: 0.03)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.structureType == .plain)
+        #expect(doc.markdown == "画面幅の都合で右端まで到達して自動的に折り返された文章です。\nこちらは意図的に改行された次の行です。")
+    }
 }

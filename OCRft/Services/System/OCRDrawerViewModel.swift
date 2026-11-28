@@ -8,6 +8,9 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class OCRDrawerViewModel {
+    /// 初期状態・クリア後に表示する既定ステータスメッセージ
+    private static let defaultStatusMessage = "画像をドロップするか Cmd+V で貼り付け"
+
     /// 現在選択中の出力フォーマット
     var selectedFormat: OutputFormat = .markdown
     /// プレビュー表示中の画像
@@ -21,7 +24,7 @@ final class OCRDrawerViewModel {
     /// OCR 解析を実行中かどうか
     var isAnalyzing: Bool = false
     /// フッターに表示するステータスメッセージ
-    var statusMessage: String = "画像をドロップするか Cmd+V で貼り付け"
+    var statusMessage: String = defaultStatusMessage
     /// エラー表示フラグ（強調色表示用）
     var isErrorStatus: Bool = false
 
@@ -57,6 +60,27 @@ final class OCRDrawerViewModel {
     /// - Returns: 空白を除いたテキストが存在すれば true
     var canCopy: Bool {
         !editableText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// クリア対象の画像・解析結果・テキストが存在するかどうかを返す
+    /// - Returns: 画像、解析結果、編集テキスト、または解析中状態のいずかがあれば true
+    var hasClearableContent: Bool {
+        previewImage != nil || document != nil || !recognizedBlocks.isEmpty || !editableText.isEmpty || isAnalyzing
+    }
+
+    /// 現在読み込まれている画像と解析結果・編集テキストをすべてクリアする
+    func clearCurrentImage() {
+        activeAnalysisTask?.cancel()
+        activeAnalysisTask = nil
+        analysisGeneration &+= 1
+
+        previewImage = nil
+        recognizedBlocks = []
+        document = nil
+        editableText = ""
+        isAnalyzing = false
+        isErrorStatus = false
+        statusMessage = Self.defaultStatusMessage
     }
 
     /// クリップボードに画像が存在するかどうかを判定する

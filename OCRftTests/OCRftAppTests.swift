@@ -67,4 +67,33 @@ final class OCRftAppTests: XCTestCase {
         XCTAssertFalse(viewModel.isErrorStatus)
         XCTAssertFalse(viewModel.canCopy)
     }
+
+    /// clearCurrentImage により画像・認識ブロック・ドキュメント・編集テキストがすべて初期化されることを検証する
+    func testClearCurrentImageResetsState() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        viewModel.previewImage = NSImage(size: NSSize(width: 100, height: 100))
+        viewModel.recognizedBlocks = [
+            RecognizedBlock(text: "テスト", boundingBox: CGRect(x: 0.1, y: 0.1, width: 0.3, height: 0.05))
+        ]
+        viewModel.document = .empty
+        viewModel.editableText = "テスト"
+        viewModel.isErrorStatus = true
+        viewModel.statusMessage = "エラー"
+
+        XCTAssertTrue(viewModel.hasClearableContent)
+
+        viewModel.clearCurrentImage()
+
+        XCTAssertNil(viewModel.previewImage)
+        XCTAssertTrue(viewModel.recognizedBlocks.isEmpty)
+        XCTAssertNil(viewModel.document)
+        XCTAssertEqual(viewModel.editableText, "")
+        XCTAssertFalse(viewModel.isAnalyzing)
+        XCTAssertFalse(viewModel.isErrorStatus)
+        XCTAssertFalse(viewModel.hasClearableContent)
+        XCTAssertEqual(viewModel.statusMessage, "画像をドロップするか Cmd+V で貼り付け")
+    }
 }

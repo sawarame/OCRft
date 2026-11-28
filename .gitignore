@@ -4,6 +4,10 @@
 
 ## User settings
 xcuserdata/
+*.xcodeproj/project.xcworkspace/
+
+## macOS
+.DS_Store
 
 ## Obj-C/Swift specific
 *.hmap

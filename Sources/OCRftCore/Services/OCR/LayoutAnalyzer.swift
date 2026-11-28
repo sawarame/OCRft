@@ -52,6 +52,8 @@ public struct LayoutAnalyzer: Sendable {
             from: nonTableBlocks.isEmpty ? indexedBlocks : nonTableBlocks
         )
         let nonTableBaseMinX = nonTableBlocks.map(\.minX).min() ?? 0.0
+        let documentRightEdge = indexedBlocks.map(\.maxX).max() ?? 1.0
+        let nonTableBlockCount = nonTableBlocks.count
 
         // 4. 各セクションを構造化要素へ変換し、メタ情報を集計する
         var structuredSections: [StructuredSection] = []
@@ -75,7 +77,9 @@ public struct LayoutAnalyzer: Sendable {
                 let textSections = classifyTextLines(
                     lines,
                     bodyFontHeight: bodyFontHeight,
-                    baseMinX: nonTableBaseMinX
+                    baseMinX: nonTableBaseMinX,
+                    documentRightEdge: documentRightEdge,
+                    totalNonTableBlockCount: nonTableBlockCount
                 )
                 for textSection in textSections {
                     switch textSection {
@@ -466,23 +470,38 @@ public struct LayoutAnalyzer: Sendable {
         return blocks.map(\.estimatedFontHeight).reduce(0, +) / CGFloat(blocks.count)
     }
 
-    /// 非テーブル行群を見出し・リスト・段落セクションへ分類する
+    /// 非テーブル行群を見出し・リスト・段落セクションへ分類する（折り返しと意図的な改行を判別する）
     /// - Parameter lines: 非テーブル領域の行クラスタ配列
     /// - Parameter bodyFontHeight: 最頻値として算出された本文フォント高さ
     /// - Parameter baseMinX: 非テーブル領域の基準左端 X 座標
+    /// - Parameter documentRightEdge: ドキュメント全体の最大右端 X 座標
+    /// - Parameter totalNonTableBlockCount: 非テーブル領域の総ブロック数
     /// - Returns: 分類済みの StructuredSection 配列
     private func classifyTextLines(
         _ lines: [LineCluster],
         bodyFontHeight: CGFloat,
-        baseMinX: CGFloat
+        baseMinX: CGFloat,
+        documentRightEdge: CGFloat,
+        totalNonTableBlockCount: Int
     ) -> [StructuredSection] {
         var result: [StructuredSection] = []
+        var pendingHeadingLines: [LineCluster] = []
         var pendingListItems: [ListItem] = []
         var pendingParagraphLines: [String] = []
         var previousParagraphLine: LineCluster?
 
         let indentUnit = max(bodyFontHeight * 1.2, 0.025)
         let paragraphBreakGap = max(bodyFontHeight * 1.1, 0.02)
+
+        func flushHeading() {
+            if !pendingHeadingLines.isEmpty {
+                let parts = pendingHeadingLines.map {
+                    $0.combinedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                result.append(.heading(text: joinAdjacentTexts(parts)))
+                pendingHeadingLines.removeAll()
+            }
+        }
 
         func flushList() {
             if !pendingListItems.isEmpty {
@@ -505,6 +524,7 @@ public struct LayoutAnalyzer: Sendable {
 
             // 行頭記号・インデントによるリスト判定
             if let strippedListText = stripListMarker(from: lineText) {
+                flushHeading()
                 flushParagraph()
                 let rawIndent = max(0, line.minX - baseMinX)
                 let indentLevel = min(Int((rawIndent / indentUnit).rounded(.down)), 4)
@@ -512,29 +532,211 @@ public struct LayoutAnalyzer: Sendable {
                 continue
             }
 
-            // 最頻値の 1.25 倍以上を見出しと判定する
-            if line.averageFontHeight >= bodyFontHeight * headingScaleThreshold {
-                flushList()
-                flushParagraph()
-                result.append(.heading(text: lineText))
+            let isHeadingBySize = line.averageFontHeight >= bodyFontHeight * headingScaleThreshold
+
+            // 直前に見出し行があり、折り返し見出しの続きと判定できる場合は同一見出しとして結合する
+            if let firstHeading = pendingHeadingLines.first,
+               let previousHeading = pendingHeadingLines.last,
+               shouldContinueHeading(
+                   line: line,
+                   firstHeadingLine: firstHeading,
+                   previousHeadingLine: previousHeading,
+                   isHeadingBySize: isHeadingBySize,
+                   bodyFontHeight: bodyFontHeight,
+                   documentRightEdge: documentRightEdge,
+                   totalNonTableBlockCount: totalNonTableBlockCount
+               ) {
+                pendingHeadingLines.append(line)
                 continue
             }
 
-            // 段落として扱う（前行との垂直ギャップが大きい場合は段落を分割する）
+            // 新規の見出し行として開始する
+            if isHeadingBySize {
+                flushHeading()
+                flushList()
+                flushParagraph()
+                pendingHeadingLines = [line]
+                continue
+            }
+
+            // 段落として扱う（折り返しなら前行と 1 行に結合し、意図的な改行なら改行を維持する）
+            flushHeading()
             flushList()
             if let prev = previousParagraphLine {
                 let verticalGap = line.minY - prev.maxY
                 if verticalGap > paragraphBreakGap {
                     flushParagraph()
+                    pendingParagraphLines.append(lineText)
+                } else if isSoftWrappedContinuation(
+                    from: prev,
+                    to: line,
+                    anchorMinX: prev.minX,
+                    containerRightEdge: documentRightEdge
+                ), let lastLineText = pendingParagraphLines.popLast() {
+                    pendingParagraphLines.append(joinAdjacentTexts([lastLineText, lineText]))
+                } else {
+                    pendingParagraphLines.append(lineText)
                 }
+            } else {
+                pendingParagraphLines.append(lineText)
             }
-            pendingParagraphLines.append(lineText)
             previousParagraphLine = line
         }
 
+        flushHeading()
         flushList()
         flushParagraph()
         return result
+    }
+
+    /// 対象の行が直前の見出し行から折り返された続きの行かどうかを幾何学情報で判定する
+    /// - Parameter line: 判定対象の現在行
+    /// - Parameter firstHeadingLine: 見出しの先頭行
+    /// - Parameter previousHeadingLine: 直前の見出し行
+    /// - Parameter isHeadingBySize: 現在行自体が見出しサイズ閾値（最頻値 1.25 倍以上）を満たすか
+    /// - Parameter bodyFontHeight: 最頻値として算出された本文フォント高さ
+    /// - Parameter documentRightEdge: ドキュメント全体の最大右端 X 座標
+    /// - Parameter totalNonTableBlockCount: 非テーブル領域の総ブロック数
+    /// - Returns: 同一見出しの折り返し行として結合すべき場合は true
+    private func shouldContinueHeading(
+        line: LineCluster,
+        firstHeadingLine: LineCluster,
+        previousHeadingLine: LineCluster,
+        isHeadingBySize: Bool,
+        bodyFontHeight: CGFloat,
+        documentRightEdge: CGFloat,
+        totalNonTableBlockCount: Int
+    ) -> Bool {
+        let headingHeight = firstHeadingLine.averageFontHeight
+        let verticalGap = line.minY - previousHeadingLine.maxY
+
+        // まずは共通の折り返し（ソフトラップ）条件で判定する
+        let isWrapped = isSoftWrappedContinuation(
+            from: previousHeadingLine,
+            to: line,
+            anchorMinX: firstHeadingLine.minX,
+            containerRightEdge: documentRightEdge
+        )
+
+        if isHeadingBySize {
+            // 2 行目自体も見出しサイズを満たす場合、折り返し条件または密接な同サイズ見出し行なら結合する
+            let heightRatio = min(line.averageFontHeight, headingHeight) / max(line.averageFontHeight, headingHeight, 0.001)
+            let isAligned = isHorizontallyAligned(line: line, referenceLine: previousHeadingLine, anchorMinX: firstHeadingLine.minX)
+            return isWrapped || (isAligned && heightRatio >= 0.72 && verticalGap <= headingHeight * 0.45)
+        }
+
+        // 2 行目の高さがディセンダの有無等で見出し閾値を下回った場合は、厳密な折り返し証拠が必要
+        guard isWrapped else {
+            return false
+        }
+
+        // 本文が多数存在するドキュメントで、見出し直下に明確な本文サイズの行が通常行間で続く場合は吸い込まない
+        if totalNonTableBlockCount >= 4 {
+            let isNearBodySize = abs(line.averageFontHeight - bodyFontHeight) <= max(bodyFontHeight * 0.08, 0.002)
+            let hasDistinctHeadingGap = verticalGap > headingHeight * 0.25
+            if isNearBodySize && hasDistinctHeadingGap {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// 連続する 2 行が画面幅による自動折り返し（ソフトラップ）か、意図的な改行かを幾何学情報と文末記号から判定する
+    /// - Parameter previousLine: 直前の行クラスタ
+    /// - Parameter nextLine: 続く行クラスタ
+    /// - Parameter anchorMinX: ブロック開始行の左端 X 座標
+    /// - Parameter containerRightEdge: コンテナの推定右端 X 座標
+    /// - Returns: 自動折り返しと判定された場合は true、意図的な改行と判定された場合は false
+    private func isSoftWrappedContinuation(
+        from previousLine: LineCluster,
+        to nextLine: LineCluster,
+        anchorMinX: CGFloat,
+        containerRightEdge: CGFloat
+    ) -> Bool {
+        let prevHeight = max(previousLine.averageFontHeight, 0.001)
+        let nextHeight = max(nextLine.averageFontHeight, 0.001)
+        let referenceHeight = max(prevHeight, nextHeight)
+
+        // 1. 行間が同一テキストブロックの折り返し範囲内であること
+        let verticalGap = nextLine.minY - previousLine.maxY
+        guard verticalGap <= referenceHeight * 0.60 else {
+            return false
+        }
+
+        // 2. 水平位置が左揃えまたは中央揃えとして揃っていること
+        guard isHorizontallyAligned(line: nextLine, referenceLine: previousLine, anchorMinX: anchorMinX) else {
+            return false
+        }
+
+        // 3. フォント高さが同一文字サイズ帯であること（ディセンダの有無による 0.68 倍程度の差は許容）
+        let heightRatio = min(prevHeight, nextHeight) / max(prevHeight, nextHeight)
+        guard heightRatio >= 0.68 else {
+            return false
+        }
+
+        // 4. 前の行が文末の終端記号で完結していれば意図的な改行とみなす
+        let prevText = previousLine.combinedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nextText = nextLine.combinedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prevText.isEmpty, !nextText.isEmpty else {
+            return false
+        }
+        if endsWithSentenceTerminator(prevText) {
+            return false
+        }
+
+        // 5. 前の行が右端付近（80% 以上）まで到達しており、右余白に次行の先頭単位が収まらないこと
+        let rightEdge = max(containerRightEdge, previousLine.maxX)
+        guard rightEdge > 0, previousLine.maxX >= rightEdge * 0.80 else {
+            return false
+        }
+
+        let remainingRightSpace = max(0, rightEdge - previousLine.maxX)
+        let leadingUnitWidth = estimateLeadingUnitWidth(of: nextLine, text: nextText)
+        return remainingRightSpace < leadingUnitWidth * 1.35
+    }
+
+    /// 2 行の水平位置が左揃えまたは中央揃えとして揃っているかを判定する
+    /// - Parameter line: 判定対象の行
+    /// - Parameter referenceLine: 比較対象の直前行
+    /// - Parameter anchorMinX: ブロック先頭行の左端 X 座標
+    /// - Returns: 水平方向に整列していれば true
+    private func isHorizontallyAligned(
+        line: LineCluster,
+        referenceLine: LineCluster,
+        anchorMinX: CGFloat
+    ) -> Bool {
+        let referenceHeight = max(line.averageFontHeight, referenceLine.averageFontHeight)
+        let isLeftAligned = abs(line.minX - anchorMinX) <= max(referenceHeight * 0.8, 0.035)
+        let isCenterAligned = abs(line.centerX - referenceLine.centerX) <= max(referenceHeight * 0.8, 0.04)
+        return isLeftAligned || isCenterAligned
+    }
+
+    /// 文字列が文の完結を示す終端記号で終わっているかを判定する
+    /// - Parameter text: 判定対象の文字列
+    /// - Returns: 句点・感嘆符・疑問符等で終わる場合は true
+    private func endsWithSentenceTerminator(_ text: String) -> Bool {
+        guard let last = text.last else { return false }
+        let terminators: Set<Character> = ["。", "！", "？", "!", "?", "．"]
+        return terminators.contains(last)
+    }
+
+    /// 折り返し判定のため、次行の先頭文字（日本語）または先頭単語（英数）の推定表示幅を算出する
+    /// - Parameter line: 次行の LineCluster
+    /// - Parameter text: 次行のトリム済みテキスト
+    /// - Returns: 正規化 X 座標系における先頭単位の推定幅
+    private func estimateLeadingUnitWidth(of line: LineCluster, text: String) -> CGFloat {
+        let charCount = max(text.count, 1)
+        let avgCharWidth = max(line.width / CGFloat(charCount), 0.015)
+
+        if let firstScalar = text.unicodeScalars.first, isCJKCharacter(firstScalar) {
+            // 日本語は 1〜1.5 文字分を折り返し最小単位として見積もる
+            return avgCharWidth * 1.5
+        }
+
+        // 英数字は空白区切りの先頭単語長を最小折り返し単位として見積もる
+        let firstWordLength = text.prefix { !$0.isWhitespace }.count
+        return avgCharWidth * CGFloat(max(firstWordLength, 1))
     }
 
     /// 行頭がリスト記号（•, -, ・, 1. 等）で始まる場合に記号を取り除いた本文テキストを返す
@@ -781,6 +983,14 @@ internal struct LineCluster: Sendable, Equatable {
     /// 行の右端 X 座標
     /// - Returns: 行内ブロックの最大 maxX
     var maxX: CGFloat { blocks.map(\.maxX).max() ?? 0 }
+
+    /// 行の水平幅
+    /// - Returns: maxX - minX の幅
+    var width: CGFloat { max(0, maxX - minX) }
+
+    /// 行の中心 X 座標
+    /// - Returns: (minX + maxX) / 2
+    var centerX: CGFloat { (minX + maxX) / 2.0 }
 
     /// 行内ブロックの平均バウンディングボックス高さ
     /// - Returns: 平均高さ
