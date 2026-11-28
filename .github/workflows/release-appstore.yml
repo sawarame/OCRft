@@ -1,0 +1,290 @@
+name: Release Mac App Store
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - VERSION
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'タグ作成と App Store Connect アップロードをスキップし、アーカイブ検証のみ実行する'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Validate Version, Test, and Tag
+    runs-on: macos-15
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag_name: ${{ steps.resolve.outputs.tag_name }}
+      dry_run: ${{ steps.resolve.outputs.dry_run }}
+      checkout_ref: ${{ steps.resolve.outputs.checkout_ref }}
+      target_sha: ${{ steps.resolve.outputs.target_sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate version and resolve release metadata
+        id: resolve
+        run: |
+          set -euo pipefail
+
+          # VERSION ファイルの存在と形式（App Store Connect 準拠の X.Y.Z）を検証する
+          if [ ! -f "VERSION" ]; then
+            echo "::error::VERSION ファイルが見つかりません。"
+            exit 1
+          fi
+
+          FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
+          APPSTORE_VERSION_REGEX='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+
+          if [[ ! "${FILE_VERSION}" =~ ${APPSTORE_VERSION_REGEX} ]]; then
+            echo "::error::VERSION の値が Mac App Store 向け形式 (X.Y.Z) ではありません: ${FILE_VERSION}"
+            exit 1
+          fi
+
+          EVENT_NAME="${{ github.event_name }}"
+          REF="${{ github.ref }}"
+          TARGET_SHA="$(git rev-parse HEAD)"
+          TARGET_VERSION="${FILE_VERSION}"
+          TAG_NAME="v${FILE_VERSION}"
+          SHOULD_CREATE_TAG="false"
+          DRY_RUN="false"
+
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            DRY_RUN="true"
+          fi
+
+          if [ "${EVENT_NAME}" = "push" ] && [[ "${REF}" == refs/tags/* ]]; then
+            TAG_NAME="${{ github.ref_name }}"
+            TAG_VERSION="${TAG_NAME#v}"
+            if [[ ! "${TAG_NAME}" =~ ^v ]] || [[ ! "${TAG_VERSION}" =~ ${APPSTORE_VERSION_REGEX} ]]; then
+              echo "::error::タグ名が Mac App Store 向け形式 (vX.Y.Z) ではありません: ${TAG_NAME}"
+              exit 1
+            fi
+            if [ "${TAG_VERSION}" != "${FILE_VERSION}" ]; then
+              echo "::error::タグ (${TAG_NAME}) と VERSION ファイル (${FILE_VERSION}) が一致しません。"
+              exit 1
+            fi
+            TARGET_VERSION="${TAG_VERSION}"
+            CHECKOUT_REF="${TAG_NAME}"
+          elif [ "${DRY_RUN}" = "true" ]; then
+            # ドライラン時はタグ作成をスキップし、現在のコミット SHA を対象にする
+            CHECKOUT_REF="${TARGET_SHA}"
+            echo "dry_run=true のためタグ作成と App Store Connect アップロードをスキップします。"
+          else
+            # main ブランチへの VERSION 更新 push または通常 workflow_dispatch
+            if git rev-parse -q --verify "refs/tags/${TAG_NAME}" >/dev/null 2>&1; then
+              if [ "${EVENT_NAME}" = "push" ]; then
+                echo "::error::タグ ${TAG_NAME} は既に存在するため自動リリースを中止しました。"
+                exit 1
+              fi
+              echo "既存タグ ${TAG_NAME} を使用してリリース処理を継続します。"
+            else
+              SHOULD_CREATE_TAG="true"
+            fi
+            CHECKOUT_REF="${TAG_NAME}"
+          fi
+
+          echo "version=${TARGET_VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "tag_name=${TAG_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "dry_run=${DRY_RUN}" >> "${GITHUB_OUTPUT}"
+          echo "should_create_tag=${SHOULD_CREATE_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "checkout_ref=${CHECKOUT_REF}" >> "${GITHUB_OUTPUT}"
+          echo "target_sha=${TARGET_SHA}" >> "${GITHUB_OUTPUT}"
+
+      - name: Run Swift Package unit tests (OCRftCoreTests)
+        run: swift test
+
+      - name: Run Xcode app unit tests (OCRftTests)
+        run: |
+          set -euo pipefail
+          xcodebuild test \
+            -project OCRft.xcodeproj \
+            -scheme OCRft \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Create and push release tag
+        if: steps.resolve.outputs.should_create_tag == 'true'
+        run: |
+          set -euo pipefail
+          TAG_NAME="${{ steps.resolve.outputs.tag_name }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG_NAME}" -m "Release ${TAG_NAME}"
+          git push origin "refs/tags/${TAG_NAME}"
+
+  release:
+    name: Archive, Verify, and Upload to App Store Connect
+    needs: prepare
+    runs-on: macos-15
+    concurrency:
+      group: release-appstore-${{ needs.prepare.outputs.tag_name }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
+          fetch-depth: 0
+
+      - name: Validate required App Store Connect secrets
+        if: needs.prepare.outputs.dry_run != 'true'
+        env:
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          for var in APP_STORE_CONNECT_API_KEY_BASE64 APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::必須の GitHub Secret (${var}) が設定されていません。docs/appstore-release-setup.md を参照して登録してください。"
+              exit 1
+            fi
+          done
+
+      - name: Build Universal Binary archive (.xcarchive)
+        env:
+          MARKETING_VERSION: ${{ needs.prepare.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          ARCHIVE_PATH="${RUNNER_TEMP}/OCRft.xcarchive"
+          rm -rf "${ARCHIVE_PATH}"
+
+          # クリーンな CI 環境でも Entitlements を保持したままアーカイブを生成し、後段の -exportArchive で Cloud Signing する
+          xcodebuild archive \
+            -project OCRft.xcodeproj \
+            -scheme OCRft \
+            -configuration Release \
+            -archivePath "${ARCHIVE_PATH}" \
+            -destination 'generic/platform=macOS' \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="${MARKETING_VERSION}" \
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="MATQ8H79M5"
+
+      - name: Verify archived bundle metadata, architectures, and App Sandbox entitlements
+        env:
+          EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+          EXPECTED_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          APP_PATH="${RUNNER_TEMP}/OCRft.xcarchive/Products/Applications/OCRft.app"
+          INFO_PLIST="${APP_PATH}/Contents/Info.plist"
+          BINARY_PATH="${APP_PATH}/Contents/MacOS/OCRft"
+
+          if [ ! -d "${APP_PATH}" ] || [ ! -f "${INFO_PLIST}" ] || [ ! -f "${BINARY_PATH}" ]; then
+            echo "::error::アーカイブ内に OCRft.app バンドルまたは実行ファイルが見つかりません。"
+            exit 1
+          fi
+
+          # Info.plist のバージョン・ビルド番号・Bundle ID・輸出コンプライアンス設定を検証する
+          ACTUAL_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${INFO_PLIST}")"
+          ACTUAL_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "${INFO_PLIST}")"
+          ACTUAL_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${INFO_PLIST}")"
+          ACTUAL_ENCRYPTION="$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "${INFO_PLIST}")"
+
+          echo "Bundle ID: ${ACTUAL_BUNDLE_ID}"
+          echo "Version: ${ACTUAL_VERSION} (build ${ACTUAL_BUILD})"
+          echo "ITSAppUsesNonExemptEncryption: ${ACTUAL_ENCRYPTION}"
+
+          if [ "${ACTUAL_VERSION}" != "${EXPECTED_VERSION}" ]; then
+            echo "::error::CFBundleShortVersionString (${ACTUAL_VERSION}) が期待値 (${EXPECTED_VERSION}) と一致しません。"
+            exit 1
+          fi
+          if [ "${ACTUAL_BUILD}" != "${EXPECTED_BUILD_NUMBER}" ]; then
+            echo "::error::CFBundleVersion (${ACTUAL_BUILD}) が期待値 (${EXPECTED_BUILD_NUMBER}) と一致しません。"
+            exit 1
+          fi
+          if [ "${ACTUAL_BUNDLE_ID}" != "com.sawarame.OCRft" ]; then
+            echo "::error::CFBundleIdentifier (${ACTUAL_BUNDLE_ID}) が期待値 (com.sawarame.OCRft) と一致しません。"
+            exit 1
+          fi
+          if [ "${ACTUAL_ENCRYPTION}" != "false" ]; then
+            echo "::error::ITSAppUsesNonExemptEncryption (${ACTUAL_ENCRYPTION}) が false ではありません。"
+            exit 1
+          fi
+
+          # Universal Binary (arm64 + x86_64) が含まれていることを検証する
+          ARCHS="$(lipo -archs "${BINARY_PATH}")"
+          echo "Built architectures: ${ARCHS}"
+          if [[ "${ARCHS}" != *"arm64"* ]] || [[ "${ARCHS}" != *"x86_64"* ]]; then
+            echo "::error::Universal Binary (arm64 + x86_64) の生成確認に失敗しました (${ARCHS})。"
+            exit 1
+          fi
+
+          # App Sandbox Entitlement が有効であることを XML plist として検証する
+          ENTITLEMENTS_XML="$(codesign -d --entitlements - --xml "${APP_PATH}" 2>/dev/null)"
+          ENTITLEMENTS_XML="${ENTITLEMENTS_XML}" python3 -c '
+          import os, plistlib, sys
+
+          raw = os.environ.get("ENTITLEMENTS_XML", "").encode("utf-8")
+          if not raw.strip():
+              print("::error::codesign から Entitlements を取得できませんでした。", file=sys.stderr)
+              sys.exit(1)
+
+          entitlements = plistlib.loads(raw)
+          if entitlements.get("com.apple.security.app-sandbox") is not True:
+              print("::error::com.apple.security.app-sandbox が true ではありません。", file=sys.stderr)
+              sys.exit(1)
+          print("Verified entitlements:", sorted(entitlements.keys()))
+          '
+
+      - name: Cloud Sign and upload to App Store Connect
+        if: needs.prepare.outputs.dry_run != 'true'
+        env:
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          ARCHIVE_PATH="${RUNNER_TEMP}/OCRft.xcarchive"
+          EXPORT_PATH="${RUNNER_TEMP}/export"
+          KEY_PATH="${RUNNER_TEMP}/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
+          trap 'rm -f "${KEY_PATH}"' EXIT
+
+          # Base64 化された App Store Connect API Key (.p8) を復元して権限を制限する
+          printf '%s' "${APP_STORE_CONNECT_API_KEY_BASE64}" | tr -d '[:space:]' | base64 --decode > "${KEY_PATH}"
+          chmod 600 "${KEY_PATH}"
+
+          rm -rf "${EXPORT_PATH}"
+          xcodebuild -exportArchive \
+            -archivePath "${ARCHIVE_PATH}" \
+            -exportOptionsPlist ci/ExportOptions.plist \
+            -exportPath "${EXPORT_PATH}" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "${KEY_PATH}" \
+            -authenticationKeyID "${APP_STORE_CONNECT_KEY_ID}" \
+            -authenticationKeyIssuerID "${APP_STORE_CONNECT_ISSUER_ID}"
+
+      - name: Write workflow summary
+        run: |
+          set -euo pipefail
+          {
+            echo "## Mac App Store ビルド結果"
+            echo ""
+            echo "- **バージョン**: \`${{ needs.prepare.outputs.version }}\`"
+            echo "- **ビルド番号**: \`${{ github.run_number }}\`"
+            echo "- **タグ**: \`${{ needs.prepare.outputs.tag_name }}\`"
+            if [ "${{ needs.prepare.outputs.dry_run }}" = "true" ]; then
+              echo "- **モード**: ドライラン（アーカイブ・メタデータ検証のみ完了、アップロードはスキップ）"
+            else
+              echo "- **モード**: 本番アップロード（Cloud Signing ＆ App Store Connect アップロード完了）"
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
