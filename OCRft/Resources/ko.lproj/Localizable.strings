@@ -21,6 +21,12 @@
 "drawer.help.settings" = "설정 (⌘,)";
 "drawer.help.close" = "닫기 (Esc)";
 "drawer.format.label" = "출력 형식";
+"drawer.view_mode.label" = "보기 모드";
+"drawer.view_mode.source" = "편집";
+"drawer.view_mode.preview" = "미리보기";
+"drawer.view_mode.source.help" = "소스 텍스트 편집";
+"drawer.view_mode.preview.help" = "렌더링 결과 미리보기";
+"drawer.preview.empty" = "미리볼 텍스트가 없습니다";
 "drawer.copy_and_close.button" = "복사 후 닫기 (⏎)";
 "drawer.copy_and_close.help" = "클립보드에 복사하고 패널 닫기 (⏎ / ⌘⏎)";
 

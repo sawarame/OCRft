@@ -21,6 +21,12 @@
 "drawer.help.settings" = "設定 (⌘,)";
 "drawer.help.close" = "閉じる (Esc)";
 "drawer.format.label" = "出力フォーマット";
+"drawer.view_mode.label" = "表示モード";
+"drawer.view_mode.source" = "編集";
+"drawer.view_mode.preview" = "プレビュー";
+"drawer.view_mode.source.help" = "ソーステキストを編集";
+"drawer.view_mode.preview.help" = "レンダリング結果をプレビュー";
+"drawer.preview.empty" = "プレビューするテキストがありません";
 "drawer.copy_and_close.button" = "コピーして閉じる (⏎)";
 "drawer.copy_and_close.help" = "クリップボードにコピーしてパネルを閉じる (⏎ / ⌘⏎)";
 

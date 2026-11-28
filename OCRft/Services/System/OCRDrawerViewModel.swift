@@ -4,6 +4,18 @@ import Observation
 import OCRftCore
 import UniformTypeIdentifiers
 
+/// 出力テキストエリアの表示モード（ソース編集 / レンダリングプレビュー）を表す列挙型
+enum OutputViewMode: String, CaseIterable, Identifiable, Equatable, Sendable {
+    /// 等幅テキストエディタによるソース編集表示
+    case source
+    /// Markdown / HTML のレンダリング結果プレビュー表示
+    case preview
+
+    /// Identifiable 準拠のための一意識別子
+    /// - Returns: モードの rawValue 文字列
+    var id: String { rawValue }
+}
+
 /// DrawerView の状態管理および OCR 解析・フォーマット切替・クリップボード操作を統括する ViewModel
 @MainActor
 @Observable
@@ -36,6 +48,8 @@ final class OCRDrawerViewModel {
 
     /// 現在選択中の出力フォーマット
     var selectedFormat: OutputFormat = .markdown
+    /// 出力テキストエリアの現在の表示モード（初期状態はソース編集）
+    var outputViewMode: OutputViewMode = .source
     /// プレビュー表示中の画像
     var previewImage: NSImage?
     /// 認識されたテキストブロック一覧（バウンディングボックス描画用）
@@ -106,6 +120,18 @@ final class OCRDrawerViewModel {
     /// - Returns: 空白を除いたテキストが存在すれば true
     var canCopy: Bool {
         !editableText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 現在選択中の出力フォーマットがプレビュー表示に対応しているかどうかを返す
+    /// - Returns: Markdown または HTML が選択されていれば true、Text の場合は false
+    var supportsPreview: Bool {
+        selectedFormat == .markdown || selectedFormat == .html
+    }
+
+    /// 現在テキストエリアをプレビュー表示すべきかどうかを返す
+    /// - Returns: プレビュー対応フォーマットかつプレビューモード選択中であれば true
+    var isShowingPreview: Bool {
+        supportsPreview && outputViewMode == .preview
     }
 
     /// クリア対象の画像・解析結果・テキストが存在するかどうかを返す
@@ -249,9 +275,24 @@ final class OCRDrawerViewModel {
     /// - Parameter format: 切り替え先の出力フォーマット
     func selectFormat(_ format: OutputFormat) {
         selectedFormat = format
+        // Text 形式はプレビュー非対応のため、自動的にソース編集表示へ戻す（Markdown ⇔ HTML 切替時は維持）
+        if !supportsPreview {
+            outputViewMode = .source
+        }
         if let document {
             editableText = document.content(for: format)
         }
+    }
+
+    /// 出力テキストエリアの表示モード（編集 / プレビュー）を切り替える
+    /// - Parameter mode: 切り替え先の表示モード
+    func selectOutputViewMode(_ mode: OutputViewMode) {
+        // プレビュー非対応フォーマット時は常にソース編集表示を維持する
+        guard supportsPreview else {
+            outputViewMode = .source
+            return
+        }
+        outputViewMode = mode
     }
 
     /// 現在の編集済みテキストをクリップボードへコピーする

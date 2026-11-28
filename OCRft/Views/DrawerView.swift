@@ -26,6 +26,8 @@ struct DrawerView: View {
 
     /// ドロップを受け付ける UTType 一覧（ドロップタブと共通定義を使用）
     private let supportedDropTypes: [UTType] = ImageDropPayloadExtractor.supportedDropUTTypes
+    /// Markdown / HTML プレビュー用の安全な HTML ドキュメントビルダー
+    private let previewHTMLBuilder = PreviewHTMLBuilder()
 
     /// ビューの本体を構築する
     /// - Returns: ヘッダー・画像プレビュー・出力フォーマット切替・コードプレビュー・フッターを備えたドロワー画面
@@ -148,22 +150,146 @@ struct DrawerView: View {
         }
     }
 
-    /// 等幅フォントで抽出結果を表示・編集できるコードプレビュー領域
-    /// - Returns: TextEditor を含むコードプレビュービュー
+    /// 等幅フォントで抽出結果を編集、または Markdown / HTML をレンダリングプレビューできる出力領域
+    /// - Returns: モード切り替えヘッダーと TextEditor / RenderedPreviewView を備えた出力ビュー
     private var codePreviewSection: some View {
-        TextEditor(text: $viewModel.editableText)
-            .font(.system(.body, design: .monospaced))
-            .scrollContentBackground(.hidden)
-            .padding(8)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return VStack(spacing: 0) {
+            if viewModel.supportsPreview {
+                outputViewModeHeaderBar
+                Divider()
+            }
+
+            if viewModel.isShowingPreview {
+                renderedPreviewBody
+            } else {
+                TextEditor(text: $viewModel.editableText)
+                    .font(.system(.body, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(
+            shape.fill(Color(nsColor: .textBackgroundColor))
+        )
+        .clipShape(shape)
+        .overlay(
+            shape.strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1)
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Markdown / HTML 選択時にテキストエリア上部に表示する「編集 / プレビュー」切り替えバー
+    /// - Returns: コンパクトなモード切り替えボタン群を備えたヘッダーバービュー
+    private var outputViewModeHeaderBar: some View {
+        let lang = viewModel.languageManager
+        return HStack(spacing: 6) {
+            Text(viewModel.selectedFormat.displayName)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 2) {
+                outputModeSegmentButton(
+                    mode: .source,
+                    title: lang.localizedString("drawer.view_mode.source"),
+                    symbolName: "chevron.left.forwardslash.chevron.right",
+                    helpText: lang.localizedString("drawer.view_mode.source.help")
+                )
+                outputModeSegmentButton(
+                    mode: .preview,
+                    title: lang.localizedString("drawer.view_mode.preview"),
+                    symbolName: "eye",
+                    helpText: lang.localizedString("drawer.view_mode.preview.help")
+                )
+            }
+            .padding(2)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color(nsColor: .textBackgroundColor))
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(lang.localizedString("drawer.view_mode.label"))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color.primary.opacity(0.025))
+    }
+
+    /// 出力表示モード切り替え用の個別セグメントボタンを構築する
+    /// - Parameter mode: ボタンに対応する表示モード
+    /// - Parameter title: ローカライズ済みボタンラベル
+    /// - Parameter symbolName: ボタン左側に表示する SF Symbols 名
+    /// - Parameter helpText: ホバー時に表示するツールチップ文言
+    /// - Returns: 選択状態に応じたスタイルを持つ切り替えボタンビュー
+    private func outputModeSegmentButton(
+        mode: OutputViewMode,
+        title: String,
+        symbolName: String,
+        helpText: String
+    ) -> some View {
+        let isSelected = viewModel.outputViewMode == mode
+        return Button {
+            if mode == .preview {
+                // TextEditor のフォーカスを解除し、プレビュー表示中に Return 単体で Copy & Close が機能するようにする
+                NSApp.keyWindow?.makeFirstResponder(nil)
+            }
+            viewModel.selectOutputViewMode(mode)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: symbolName)
+                    .font(.system(size: 10, weight: .semibold))
+                Text(title)
+                    .font(.caption.weight(isSelected ? .semibold : .regular))
+            }
+            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                    .fill(isSelected ? Color(nsColor: .controlBackgroundColor) : Color.clear)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? Color.primary.opacity(0.12) : Color.clear,
+                        lineWidth: 0.5
+                    )
             )
-            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(helpText)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    /// プレビュー表示時の本文領域（空テキスト時は案内プレースホルダー、非空時は WKWebView を表示）
+    /// - Returns: プレビュー表示ビュー
+    @ViewBuilder
+    private var renderedPreviewBody: some View {
+        if viewModel.editableText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            VStack(spacing: 6) {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.tertiary)
+                Text(viewModel.languageManager.localizedString("drawer.preview.empty"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            RenderedPreviewView(
+                htmlDocument: previewHTMLBuilder.buildDocument(
+                    content: viewModel.editableText,
+                    format: viewModel.selectedFormat
+                )
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     /// 検出ステータスと Copy & Close メインボタンを備えたフッター領域
