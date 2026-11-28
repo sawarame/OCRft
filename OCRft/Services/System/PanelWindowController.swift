@@ -20,6 +20,8 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
 
     /// ドロワー画面の ViewModel
     let viewModel: OCRDrawerViewModel
+    /// 設定ウィンドウを開くコールバック
+    private let onOpenSettings: (() -> Void)?
     /// メニューバー常駐アイテム
     private var statusItem: NSStatusItem?
     /// フローティングパネル本体
@@ -29,13 +31,26 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
 
     /// PanelWindowController を初期化する
     /// - Parameter viewModel: 使用する OCRDrawerViewModel
+    /// - Parameter onOpenSettings: 設定ウィンドウを開くコールバック
     /// - Returns: 初期化された PanelWindowController インスタンス
-    init(viewModel: OCRDrawerViewModel = OCRDrawerViewModel()) {
+    init(
+        viewModel: OCRDrawerViewModel = OCRDrawerViewModel(),
+        onOpenSettings: (() -> Void)? = nil
+    ) {
         self.viewModel = viewModel
+        self.onOpenSettings = onOpenSettings
         super.init()
         setupStatusItem()
         setupPanel()
         installKeyEventMonitor()
+    }
+
+    /// アプリ終了時にローカルイベントモニターを解除する
+    func cleanup() {
+        if let monitor = keyEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyEventMonitor = nil
+        }
     }
 
     /// メニューバー常駐アイコン（NSStatusItem）をセットアップする
@@ -90,6 +105,9 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
             },
             onOpenFile: { [weak self] in
                 self?.openFileDialog()
+            },
+            onOpenSettings: { [weak self] in
+                self?.onOpenSettings?()
             }
         )
         let hostingView = NSHostingView(rootView: rootView)
@@ -158,6 +176,16 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
 
         menu.addItem(.separator())
 
+        let settingsItem = NSMenuItem(
+            title: "設定...",
+            action: #selector(openSettingsMenuAction),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
         let quitItem = NSMenuItem(
             title: "OCRft を終了",
             action: #selector(quitApplicationAction),
@@ -183,6 +211,11 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         openFileDialog()
     }
 
+    /// メニュー項目から設定ウィンドウを開くアクション
+    @objc private func openSettingsMenuAction() {
+        onOpenSettings?()
+    }
+
     /// メニュー項目からアプリを終了するアクション
     @objc private func quitApplicationAction() {
         NSApp.terminate(nil)
@@ -197,14 +230,19 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// パネルをメニューバー直下または画面右端に配置して前面表示し、クリップボード自動解析を実行する
+    /// パネルを前面表示（非表示時は所定位置へ配置）し、クリップボード自動解析を実行する
     func showPanel() {
         guard let panel else { return }
-        positionPanel(panel)
+        let wasVisible = panel.isVisible
+        if !wasVisible {
+            positionPanel(panel)
+        }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
-        // テキスト編集中ではない初期状態にして Return での Copy & Close を即座に使えるようにする
-        panel.makeFirstResponder(nil)
+        if !wasVisible {
+            // テキスト編集中ではない初期状態にして Return での Copy & Close を即座に使えるようにする
+            panel.makeFirstResponder(nil)
+        }
         viewModel.handlePanelPresented()
     }
 
@@ -312,6 +350,9 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
                 return true
             case "o":
                 openFileDialog()
+                return true
+            case ",":
+                onOpenSettings?()
                 return true
             case "v":
                 // クリップボードに画像があれば再解析を実行する

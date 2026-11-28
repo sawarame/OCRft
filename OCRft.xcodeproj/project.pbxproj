@@ -18,6 +18,12 @@
 		100000010000000000000009 /* OCRftCore in Frameworks */ = {isa = PBXBuildFile; productRef = 900000010000000000000002 /* OCRftCore */; };
 		100000010000000000000010 /* OCRftAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000012 /* OCRftAppTests.swift */; };
 		100000010000000000000011 /* OCRftCore in Frameworks */ = {isa = PBXBuildFile; productRef = 900000010000000000000003 /* OCRftCore */; };
+		100000010000000000000012 /* HotKeyShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000014 /* HotKeyShortcut.swift */; };
+		100000010000000000000013 /* HotKeySettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000015 /* HotKeySettingsStore.swift */; };
+		100000010000000000000014 /* GlobalHotKeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000016 /* GlobalHotKeyService.swift */; };
+		100000010000000000000015 /* HotKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000017 /* HotKeyManager.swift */; };
+		100000010000000000000016 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000018 /* SettingsWindowController.swift */; };
+		100000010000000000000017 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000019 /* SettingsView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -44,6 +50,12 @@
 		200000010000000000000011 /* OCRft.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OCRft.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000010000000000000012 /* OCRftAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRftAppTests.swift; sourceTree = "<group>"; };
 		200000010000000000000013 /* OCRftTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OCRftTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000010000000000000014 /* HotKeyShortcut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeyShortcut.swift; sourceTree = "<group>"; };
+		200000010000000000000015 /* HotKeySettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeySettingsStore.swift; sourceTree = "<group>"; };
+		200000010000000000000016 /* GlobalHotKeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotKeyService.swift; sourceTree = "<group>"; };
+		200000010000000000000017 /* HotKeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeyManager.swift; sourceTree = "<group>"; };
+		200000010000000000000018 /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowController.swift; sourceTree = "<group>"; };
+		200000010000000000000019 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -109,8 +121,13 @@
 			isa = PBXGroup;
 			children = (
 				200000010000000000000003 /* ClipboardService.swift */,
+				200000010000000000000016 /* GlobalHotKeyService.swift */,
+				200000010000000000000017 /* HotKeyManager.swift */,
+				200000010000000000000015 /* HotKeySettingsStore.swift */,
+				200000010000000000000014 /* HotKeyShortcut.swift */,
 				200000010000000000000004 /* OCRDrawerViewModel.swift */,
 				200000010000000000000005 /* PanelWindowController.swift */,
+				200000010000000000000018 /* SettingsWindowController.swift */,
 			);
 			path = System;
 			sourceTree = "<group>";
@@ -120,6 +137,7 @@
 			children = (
 				200000010000000000000006 /* DrawerView.swift */,
 				200000010000000000000007 /* ImageOverlayPreview.swift */,
+				200000010000000000000019 /* SettingsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -249,6 +267,12 @@
 				100000010000000000000005 /* PanelWindowController.swift in Sources */,
 				100000010000000000000006 /* DrawerView.swift in Sources */,
 				100000010000000000000007 /* ImageOverlayPreview.swift in Sources */,
+				100000010000000000000012 /* HotKeyShortcut.swift in Sources */,
+				100000010000000000000013 /* HotKeySettingsStore.swift in Sources */,
+				100000010000000000000014 /* GlobalHotKeyService.swift in Sources */,
+				100000010000000000000015 /* HotKeyManager.swift in Sources */,
+				100000010000000000000016 /* SettingsWindowController.swift in Sources */,
+				100000010000000000000017 /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
