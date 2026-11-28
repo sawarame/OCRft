@@ -27,21 +27,44 @@ enum DropTabEdge: String, CaseIterable, Identifiable, Sendable, Equatable {
     }
 }
 
-/// 画面端ドロップタブの設定値を保持する不変モデル
+/// 画面端ドロップタブおよびクリップボード起動タブの設定値を保持する不変モデル
 struct DropTabSettings: Equatable, Sendable {
     /// 画面端ドロップタブ機能の有効化フラグ
     var isEnabled: Bool
-    /// ドロップタブの表示位置（右端 / 左端）
+    /// クリップボード画像検知時の画面端起動タブ機能の有効化フラグ
+    var isClipboardTabEnabled: Bool
+    /// 画面端タブの表示位置（右端 / 左端）
     var edge: DropTabEdge
 
-    /// 既定の設定値（有効: ON、位置: 右端）
+    /// DropTabSettings を初期化する
+    /// - Parameter isEnabled: 画面端ドロップタブ機能の有効化フラグ
+    /// - Parameter isClipboardTabEnabled: クリップボード画像検知時の画面端起動タブ機能の有効化フラグ（既定は true）
+    /// - Parameter edge: 画面端タブの表示位置（右端 / 左端）
+    init(
+        isEnabled: Bool,
+        isClipboardTabEnabled: Bool = true,
+        edge: DropTabEdge
+    ) {
+        self.isEnabled = isEnabled
+        self.isClipboardTabEnabled = isClipboardTabEnabled
+        self.edge = edge
+    }
+
+    /// 画面端タブ関連機能のいずれかが有効かどうかを返す
+    /// - Returns: ドロップタブまたはクリップボード起動タブのどちらか一方が有効なら true
+    var isAnyTabFeatureEnabled: Bool {
+        isEnabled || isClipboardTabEnabled
+    }
+
+    /// 既定の設定値（ドロップタブ: ON、クリップボード起動タブ: ON、位置: 右端）
     static let defaultSettings = DropTabSettings(
         isEnabled: true,
+        isClipboardTabEnabled: true,
         edge: .defaultEdge
     )
 }
 
-/// 画面端ドロップタブの設定値を UserDefaults へ永続化するストア
+/// 画面端タブの設定値を UserDefaults へ永続化するストア
 @MainActor
 final class DropTabSettingsStore {
     /// 既定の UserDefaults キー接頭辞
@@ -49,8 +72,10 @@ final class DropTabSettingsStore {
 
     /// 永続化先の UserDefaults インスタンス
     private let userDefaults: UserDefaults
-    /// 有効化フラグの保存キー
+    /// ドロップタブ有効化フラグの保存キー
     private let isEnabledKey: String
+    /// クリップボード起動タブ有効化フラグの保存キー
+    private let isClipboardTabEnabledKey: String
     /// 表示位置の保存キー
     private let edgeKey: String
 
@@ -63,10 +88,11 @@ final class DropTabSettingsStore {
     ) {
         self.userDefaults = userDefaults
         self.isEnabledKey = "\(keyPrefix).isEnabled"
+        self.isClipboardTabEnabledKey = "\(keyPrefix).isClipboardTabEnabled"
         self.edgeKey = "\(keyPrefix).edge"
     }
 
-    /// 保存済みのドロップタブ設定を読み込む（未保存・不正値時は安全に既定値へフォールバックする）
+    /// 保存済みの画面端タブ設定を読み込む（未保存・不正値時は安全に既定値へフォールバックする）
     /// - Returns: 読み込まれた DropTabSettings
     func loadSettings() -> DropTabSettings {
         let isEnabled: Bool
@@ -74,6 +100,13 @@ final class DropTabSettingsStore {
             isEnabled = storedEnabled
         } else {
             isEnabled = DropTabSettings.defaultSettings.isEnabled
+        }
+
+        let isClipboardTabEnabled: Bool
+        if let storedClipboardEnabled = userDefaults.object(forKey: isClipboardTabEnabledKey) as? Bool {
+            isClipboardTabEnabled = storedClipboardEnabled
+        } else {
+            isClipboardTabEnabled = DropTabSettings.defaultSettings.isClipboardTabEnabled
         }
 
         let edge: DropTabEdge
@@ -84,18 +117,23 @@ final class DropTabSettingsStore {
             edge = DropTabSettings.defaultSettings.edge
         }
 
-        return DropTabSettings(isEnabled: isEnabled, edge: edge)
+        return DropTabSettings(
+            isEnabled: isEnabled,
+            isClipboardTabEnabled: isClipboardTabEnabled,
+            edge: edge
+        )
     }
 
-    /// ドロップタブ設定を UserDefaults へ保存する
+    /// 画面端タブ設定を UserDefaults へ保存する
     /// - Parameter settings: 保存する設定値
     func saveSettings(_ settings: DropTabSettings) {
         userDefaults.set(settings.isEnabled, forKey: isEnabledKey)
+        userDefaults.set(settings.isClipboardTabEnabled, forKey: isClipboardTabEnabledKey)
         userDefaults.set(settings.edge.rawValue, forKey: edgeKey)
     }
 }
 
-/// 画面端ドロップタブの設定状態を監視・永続化し、変更を即時通知するマネージャ
+/// 画面端ドロップタブおよびクリップボード起動タブの設定状態を監視・永続化し、変更を即時通知するマネージャ
 @MainActor
 @Observable
 final class DropTabSettingsManager {
@@ -107,7 +145,15 @@ final class DropTabSettingsManager {
         }
     }
 
-    /// ドロップタブを表示する画面端（右端 / 左端）
+    /// クリップボード画像検知時の画面端起動タブ機能が有効かどうか
+    var isClipboardTabEnabled: Bool {
+        didSet {
+            guard isClipboardTabEnabled != oldValue else { return }
+            persistAndNotify()
+        }
+    }
+
+    /// 画面端タブを表示する画面端（右端 / 左端）
     var edge: DropTabEdge {
         didSet {
             guard edge != oldValue else { return }
@@ -129,13 +175,24 @@ final class DropTabSettingsManager {
         self.store = store
         let loaded = store.loadSettings()
         self.isEnabled = loaded.isEnabled
+        self.isClipboardTabEnabled = loaded.isClipboardTabEnabled
         self.edge = loaded.edge
+    }
+
+    /// ドロップタブまたはクリップボード起動タブのいずれかが有効かどうかを返す
+    /// - Returns: 少なくとも一方が有効であれば true
+    var isAnyTabFeatureEnabled: Bool {
+        isEnabled || isClipboardTabEnabled
     }
 
     /// 現在の設定値をスナップショットとして返す
     /// - Returns: 現在の DropTabSettings
     var currentSettings: DropTabSettings {
-        DropTabSettings(isEnabled: isEnabled, edge: edge)
+        DropTabSettings(
+            isEnabled: isEnabled,
+            isClipboardTabEnabled: isClipboardTabEnabled,
+            edge: edge
+        )
     }
 
     /// 現在の設定値を永続化し、リスナーへ変更を通知する
