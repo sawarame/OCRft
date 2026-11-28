@@ -1283,6 +1283,61 @@ final class OCRftAppTests: XCTestCase {
         XCTAssertEqual(viewModel.statusMessage, "No readable image found in the dropped item")
     }
 
+    /// メインポップアップの左上の赤い閉じるボタンが非表示かつタイトルバー余白が解消され、画像クリア・閉じるアイコンと全5言語ツールチップが正しく構成されることを検証する
+    func testPanelHeaderChromeIconsAndLocalizedCloseTooltip() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        let controller = PanelWindowController(viewModel: viewModel)
+        defer {
+            controller.hidePanel()
+            controller.cleanup()
+        }
+
+        // タイトルバー余白解消と左上の赤い閉じるボタンを含む標準ボタン全非表示を検証する
+        let panel = try XCTUnwrap(controller.drawerPanel)
+        XCTAssertTrue(panel.styleMask.contains(.fullSizeContentView))
+        XCTAssertEqual(panel.titleVisibility, .hidden)
+        XCTAssertTrue(panel.titlebarAppearsTransparent)
+        XCTAssertEqual(panel.titlebarSeparatorStyle, .none)
+        XCTAssertTrue(panel.isMovableByWindowBackground)
+        XCTAssertEqual(panel.standardWindowButton(.closeButton)?.isHidden, true)
+        XCTAssertEqual(panel.standardWindowButton(.miniaturizeButton)?.isHidden, true)
+        XCTAssertEqual(panel.standardWindowButton(.zoomButton)?.isHidden, true)
+
+        // ヘッダーの画像クリアアイコンと閉じるアイコンが重複せず、有効な SF Symbols であることを検証する
+        XCTAssertEqual(DrawerView.clearImageSymbolName, "trash")
+        XCTAssertEqual(DrawerView.closeButtonSymbolName, "xmark")
+        XCTAssertNotEqual(DrawerView.clearImageSymbolName, DrawerView.closeButtonSymbolName)
+        XCTAssertNotNil(NSImage(systemSymbolName: DrawerView.clearImageSymbolName, accessibilityDescription: nil))
+        XCTAssertNotNil(NSImage(systemSymbolName: DrawerView.closeButtonSymbolName, accessibilityDescription: nil))
+
+        // パネル表示後にレイアウト更新しても高さ膨張せず、hidePanel() で確実に非表示になることを検証する
+        controller.showPanel()
+        panel.layoutIfNeeded()
+        XCTAssertTrue(controller.isPanelVisible)
+        XCTAssertEqual(panel.frame.size, NSSize(width: 440, height: 640))
+        let hostingView = try XCTUnwrap(panel.contentView?.subviews.first)
+        XCTAssertEqual(hostingView.frame.size, NSSize(width: 440, height: 640))
+        controller.hidePanel()
+        XCTAssertFalse(controller.isPanelVisible)
+
+        // 全 5 言語で閉じるボタンのツールチップ文言が定義されていることを検証する
+        let expectedCloseTooltips: [(AppLanguageSelection, String)] = [
+            (.ja, "閉じる (Esc)"),
+            (.en, "Close (Esc)"),
+            (.zhHans, "关闭 (Esc)"),
+            (.zhHant, "關閉 (Esc)"),
+            (.ko, "닫기 (Esc)")
+        ]
+        for (selection, expectedText) in expectedCloseTooltips {
+            let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: selection)
+            defer { cleanupLanguage() }
+            XCTAssertEqual(languageManager.localizedString("drawer.help.close"), expectedText)
+        }
+    }
+
     /// テスト間で UserDefaults が干渉しない独立した AppLanguageManager を生成するヘルパー
     /// - Parameter selection: 初期設定する言語オプション
     /// - Parameter preferredLanguages: `system` 選択時に使用する優先言語配列

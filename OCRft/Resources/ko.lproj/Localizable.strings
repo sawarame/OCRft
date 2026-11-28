@@ -19,6 +19,7 @@
 "drawer.help.paste_clipboard" = "클립보드 이미지 분석 (⌘V)";
 "drawer.help.clear_image" = "현재 이미지 지우기";
 "drawer.help.settings" = "설정 (⌘,)";
+"drawer.help.close" = "닫기 (Esc)";
 "drawer.format.label" = "출력 형식";
 "drawer.copy_and_close.button" = "복사 후 닫기 (⏎)";
 "drawer.copy_and_close.help" = "클립보드에 복사하고 패널 닫기 (⏎ / ⌘⏎)";
