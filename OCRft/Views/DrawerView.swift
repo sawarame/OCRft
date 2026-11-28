@@ -5,6 +5,11 @@ import UniformTypeIdentifiers
 
 /// OCRft のメインドロワー UI（フォーマット切替・画像プレビュー・コード編集・ステータス・コピー操作）
 struct DrawerView: View {
+    /// 画像クリアボタンに使用する SF Symbols アイコン名
+    static let clearImageSymbolName = "trash"
+    /// パネルを閉じるボタンに使用する SF Symbols アイコン名
+    static let closeButtonSymbolName = "xmark"
+
     /// ドロワーの状態を管理する ViewModel
     @Bindable var viewModel: OCRDrawerViewModel
     /// Copy & Close 実行時のコールバック
@@ -13,6 +18,8 @@ struct DrawerView: View {
     let onOpenFile: () -> Void
     /// 設定ウィンドウを開くコールバック
     let onOpenSettings: () -> Void
+    /// パネルを閉じるコールバック
+    let onClose: () -> Void
 
     /// ドラッグ＆ドロップのホバー状態
     @State private var isDropTargeted: Bool = false
@@ -45,18 +52,18 @@ struct DrawerView: View {
             footerSection
         }
         .padding(.horizontal, 14)
-        .padding(.top, 8)
+        .padding(.top, 12)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.locale, viewModel.languageManager.currentLocale)
     }
 
-    /// 補助アクションを備えたヘッダー領域
+    /// 補助アクションおよび閉じるボタンを備えたヘッダー領域
     /// - Returns: ヘッダービュー
     private var headerSection: some View {
         let lang = viewModel.languageManager
-        return HStack(spacing: 8) {
+        return HStack(alignment: .center, spacing: 8) {
             Spacer()
 
             Button {
@@ -66,6 +73,7 @@ struct DrawerView: View {
             }
             .buttonStyle(.borderless)
             .help(lang.localizedString("drawer.help.open_file"))
+            .accessibilityLabel(lang.localizedString("drawer.help.open_file"))
 
             Button {
                 viewModel.pasteFromClipboard()
@@ -74,15 +82,17 @@ struct DrawerView: View {
             }
             .buttonStyle(.borderless)
             .help(lang.localizedString("drawer.help.paste_clipboard"))
+            .accessibilityLabel(lang.localizedString("drawer.help.paste_clipboard"))
 
             Button {
                 viewModel.clearCurrentImage()
             } label: {
-                Image(systemName: "xmark")
+                Image(systemName: Self.clearImageSymbolName)
             }
             .buttonStyle(.borderless)
             .disabled(!viewModel.hasClearableContent)
             .help(lang.localizedString("drawer.help.clear_image"))
+            .accessibilityLabel(lang.localizedString("drawer.help.clear_image"))
 
             Button {
                 onOpenSettings()
@@ -91,6 +101,24 @@ struct DrawerView: View {
             }
             .buttonStyle(.borderless)
             .help(lang.localizedString("drawer.help.settings"))
+            .accessibilityLabel(lang.localizedString("drawer.help.settings"))
+
+            // 補助操作ボタン群と閉じるボタンを視覚的に分離する細い区切り線
+            Divider()
+                .frame(height: 14)
+                .padding(.horizontal, 2)
+
+            Button {
+                onClose()
+            } label: {
+                Image(systemName: Self.closeButtonSymbolName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help(lang.localizedString("drawer.help.close"))
+            .accessibilityLabel(lang.localizedString("drawer.help.close"))
         }
     }
 

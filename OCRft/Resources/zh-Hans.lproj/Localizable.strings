@@ -19,6 +19,7 @@
 "drawer.help.paste_clipboard" = "解析剪贴板中的图像 (⌘V)";
 "drawer.help.clear_image" = "清除当前图像";
 "drawer.help.settings" = "设置 (⌘,)";
+"drawer.help.close" = "关闭 (Esc)";
 "drawer.format.label" = "输出格式";
 "drawer.copy_and_close.button" = "复制并关闭 (⏎)";
 "drawer.copy_and_close.help" = "复制到剪贴板并关闭面板 (⏎ / ⌘⏎)";

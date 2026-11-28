@@ -96,7 +96,8 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         let styleMask: NSWindow.StyleMask = [
             .titled,
             .closable,
-            .utilityWindow
+            .utilityWindow,
+            .fullSizeContentView
         ]
         let drawerPanel = FloatingDrawerPanel(
             contentRect: contentRect,
@@ -107,12 +108,15 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         drawerPanel.title = "OCRft"
         drawerPanel.titleVisibility = .hidden
         drawerPanel.titlebarAppearsTransparent = true
+        drawerPanel.titlebarSeparatorStyle = .none
         drawerPanel.isFloatingPanel = true
         drawerPanel.level = .floating
         drawerPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         drawerPanel.isReleasedWhenClosed = false
         drawerPanel.hidesOnDeactivate = false
         drawerPanel.isMovableByWindowBackground = true
+        // 左上の赤い閉じるボタンを含む標準ウィンドウボタンをすべて非表示にし、DrawerView 右上の閉じるボタンへ集約する
+        drawerPanel.standardWindowButton(.closeButton)?.isHidden = true
         drawerPanel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         drawerPanel.standardWindowButton(.zoomButton)?.isHidden = true
         drawerPanel.delegate = self
@@ -127,11 +131,21 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
             },
             onOpenSettings: { [weak self] in
                 self?.onOpenSettings?()
+            },
+            onClose: { [weak self] in
+                self?.hidePanel()
             }
         )
         let hostingView = NSHostingView(rootView: rootView)
-        hostingView.frame = contentRect
-        drawerPanel.contentView = hostingView
+        // 固定サイズかつ .fullSizeContentView のパネルで NSHostingView がウィンドウ制約と循環しないようコンテナビュー経由で配置する
+        hostingView.sizingOptions = []
+        hostingView.safeAreaRegions = []
+        hostingView.frame = NSRect(origin: .zero, size: contentRect.size)
+        hostingView.autoresizingMask = [.width, .height]
+
+        let containerView = NSView(frame: contentRect)
+        containerView.addSubview(hostingView)
+        drawerPanel.contentView = containerView
 
         panel = drawerPanel
     }
@@ -246,6 +260,12 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
     /// - Returns: パネルが表示されていれば true
     var isPanelVisible: Bool {
         panel?.isVisible == true
+    }
+
+    /// 内部で保持しているフローティングパネル本体（単体テストでのウィンドウ構成検証用）
+    /// - Returns: 初期化済みの NSPanel インスタンス
+    var drawerPanel: NSPanel? {
+        panel
     }
 
     /// パネルの表示・非表示をトグルする
