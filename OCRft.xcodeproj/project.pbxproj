@@ -24,6 +24,12 @@
 		100000010000000000000015 /* HotKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000017 /* HotKeyManager.swift */; };
 		100000010000000000000016 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000018 /* SettingsWindowController.swift */; };
 		100000010000000000000017 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000019 /* SettingsView.swift */; };
+		100000010000000000000018 /* DropTabSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000020 /* DropTabSettings.swift */; };
+		100000010000000000000019 /* DropTabLayoutCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000021 /* DropTabLayoutCalculator.swift */; };
+		100000010000000000000020 /* ImageDropPayloadExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000022 /* ImageDropPayloadExtractor.swift */; };
+		100000010000000000000021 /* GlobalDragMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000023 /* GlobalDragMonitor.swift */; };
+		100000010000000000000022 /* DropTabWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000024 /* DropTabWindowController.swift */; };
+		100000010000000000000023 /* DropTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000025 /* DropTabView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -56,6 +62,12 @@
 		200000010000000000000017 /* HotKeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeyManager.swift; sourceTree = "<group>"; };
 		200000010000000000000018 /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowController.swift; sourceTree = "<group>"; };
 		200000010000000000000019 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		200000010000000000000020 /* DropTabSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropTabSettings.swift; sourceTree = "<group>"; };
+		200000010000000000000021 /* DropTabLayoutCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropTabLayoutCalculator.swift; sourceTree = "<group>"; };
+		200000010000000000000022 /* ImageDropPayloadExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageDropPayloadExtractor.swift; sourceTree = "<group>"; };
+		200000010000000000000023 /* GlobalDragMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalDragMonitor.swift; sourceTree = "<group>"; };
+		200000010000000000000024 /* DropTabWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropTabWindowController.swift; sourceTree = "<group>"; };
+		200000010000000000000025 /* DropTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropTabView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -121,10 +133,15 @@
 			isa = PBXGroup;
 			children = (
 				200000010000000000000003 /* ClipboardService.swift */,
+				200000010000000000000021 /* DropTabLayoutCalculator.swift */,
+				200000010000000000000020 /* DropTabSettings.swift */,
+				200000010000000000000024 /* DropTabWindowController.swift */,
+				200000010000000000000023 /* GlobalDragMonitor.swift */,
 				200000010000000000000016 /* GlobalHotKeyService.swift */,
 				200000010000000000000017 /* HotKeyManager.swift */,
 				200000010000000000000015 /* HotKeySettingsStore.swift */,
 				200000010000000000000014 /* HotKeyShortcut.swift */,
+				200000010000000000000022 /* ImageDropPayloadExtractor.swift */,
 				200000010000000000000004 /* OCRDrawerViewModel.swift */,
 				200000010000000000000005 /* PanelWindowController.swift */,
 				200000010000000000000018 /* SettingsWindowController.swift */,
@@ -136,6 +153,7 @@
 			isa = PBXGroup;
 			children = (
 				200000010000000000000006 /* DrawerView.swift */,
+				200000010000000000000025 /* DropTabView.swift */,
 				200000010000000000000007 /* ImageOverlayPreview.swift */,
 				200000010000000000000019 /* SettingsView.swift */,
 			);
@@ -273,6 +291,12 @@
 				100000010000000000000015 /* HotKeyManager.swift in Sources */,
 				100000010000000000000016 /* SettingsWindowController.swift in Sources */,
 				100000010000000000000017 /* SettingsView.swift in Sources */,
+				100000010000000000000018 /* DropTabSettings.swift in Sources */,
+				100000010000000000000019 /* DropTabLayoutCalculator.swift in Sources */,
+				100000010000000000000020 /* ImageDropPayloadExtractor.swift in Sources */,
+				100000010000000000000021 /* GlobalDragMonitor.swift in Sources */,
+				100000010000000000000022 /* DropTabWindowController.swift in Sources */,
+				100000010000000000000023 /* DropTabView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// グローバルショートカットの設定・キーレコーダー操作を提供する設定画面ビュー
+/// グローバルショートカットおよび画面端ドロップタブの設定を提供する設定画面ビュー
 struct SettingsView: View {
     /// グローバルショートカット状態を管理するマネージャ
     let hotKeyManager: HotKeyManager
+    /// 画面端ドロップタブ設定を管理するマネージャ
+    @Bindable var dropTabSettingsManager: DropTabSettingsManager
 
     /// 設定画面の本体レイアウトを構築する
-    /// - Returns: グローバルショートカット設定フォームを含むビュー
+    /// - Returns: グローバルショートカットおよび画面端ドロップタブの設定フォームを含むビュー
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             headerSection
@@ -17,10 +19,15 @@ struct SettingsView: View {
 
             feedbackSection
 
+            Divider()
+                .padding(.vertical, 2)
+
+            dropTabSection
+
             Spacer(minLength: 0)
         }
         .padding(20)
-        .frame(width: 460, height: 250, alignment: .topLeading)
+        .frame(width: 460, height: 390, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -143,6 +150,44 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// 画面端ドロップタブ機能の有効化および表示位置を設定するセクション
+    /// - Returns: 画面端ドロップタブ設定セクションビュー
+    private var dropTabSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("画面端ドロップタブ")
+                    .font(.headline)
+
+                Text("Finder やブラウザから画像をドラッグし始めると、画面端にドロップタブを表示し、そのままドロップして OCR 解析を開始します。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Toggle("画面端ドロップタブを有効にする", isOn: $dropTabSettingsManager.isEnabled)
+                .toggleStyle(.switch)
+                .font(.callout)
+
+            HStack(spacing: 12) {
+                Text("表示位置")
+                    .font(.callout)
+                    .foregroundStyle(dropTabSettingsManager.isEnabled ? Color.primary : Color.secondary)
+
+                Spacer()
+
+                Picker("表示位置", selection: $dropTabSettingsManager.edge) {
+                    ForEach(DropTabEdge.allCases) { edge in
+                        Text(edge.displayName).tag(edge)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 150)
+                .disabled(!dropTabSettingsManager.isEnabled)
             }
         }
     }

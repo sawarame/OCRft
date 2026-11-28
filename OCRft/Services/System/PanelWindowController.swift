@@ -221,6 +221,12 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         NSApp.terminate(nil)
     }
 
+    /// メインドロワーパネルが現在表示中かどうかを返す
+    /// - Returns: パネルが表示されていれば true
+    var isPanelVisible: Bool {
+        panel?.isVisible == true
+    }
+
     /// パネルの表示・非表示をトグルする
     func togglePanel() {
         if panel?.isVisible == true {
@@ -244,6 +250,42 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
             panel.makeFirstResponder(nil)
         }
         viewModel.handlePanelPresented()
+    }
+
+    /// ドロップタブ経由でパネルをドロップ先の画面端付近へ前面表示する（既定でクリップボード自動解析をスキップ）
+    /// - Parameter edge: ドロップを受け付けた画面端（右端 / 左端）
+    /// - Parameter anchorTabFrame: ドロップを受け付けたタブの表示フレーム
+    /// - Parameter screenVisibleFrame: ドロップ先ディスプレイの可視領域フレーム
+    /// - Parameter skipClipboardAutoAnalysis: true の場合、クリップボード自動解析を実行せずドロップ画像を優先する
+    func showPanel(
+        atEdge edge: DropTabEdge,
+        anchorTabFrame: NSRect?,
+        screenVisibleFrame: NSRect?,
+        skipClipboardAutoAnalysis: Bool = true
+    ) {
+        guard let panel else { return }
+        let wasVisible = panel.isVisible
+        let resolvedVisibleFrame = screenVisibleFrame
+            ?? (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+            ?? DropTabLayoutCalculator.defaultFallbackVisibleFrame
+
+        let targetFrame = DropTabLayoutCalculator.drawerFrame(
+            for: edge,
+            anchorTabFrame: anchorTabFrame,
+            visibleFrame: resolvedVisibleFrame,
+            drawerSize: Self.panelSize
+        )
+        panel.setFrame(targetFrame, display: true)
+
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        if !wasVisible {
+            panel.makeFirstResponder(nil)
+        }
+
+        if !skipClipboardAutoAnalysis {
+            viewModel.handlePanelPresented()
+        }
     }
 
     /// パネルを非表示にする
