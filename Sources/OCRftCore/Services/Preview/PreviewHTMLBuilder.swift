@@ -12,18 +12,30 @@ public struct PreviewHTMLBuilder: Sendable {
     /// 指定された出力フォーマットの文字列から、CSS と CSP を備えたプレビュー用 HTML ドキュメント全体を生成する
     /// - Parameter content: プレビュー対象の出力テキスト（手編集済みテキストを含む）
     /// - Parameter format: 対象の出力フォーマット
+    /// - Parameter editable: リッチテキスト編集モード（`contenteditable`）として生成する場合は true
     /// - Returns: オフライン WKWebView で安全に描画できる HTML ドキュメント文字列
-    public func buildDocument(content: String, format: OutputFormat) -> String {
-        let bodyHTML: String
+    public func buildDocument(
+        content: String,
+        format: OutputFormat,
+        editable: Bool = false
+    ) -> String {
+        let bodyHTML = buildBodyFragment(content: content, format: format)
+        return wrapInDocument(bodyHTML: bodyHTML, editable: editable)
+    }
+
+    /// 指定された出力フォーマットの文字列から、プレビュー本文用の安全な HTML 断片を生成する
+    /// - Parameter content: 変換対象の出力テキスト
+    /// - Parameter format: 対象の出力フォーマット
+    /// - Returns: サニタイズおよびテーブルラッパー適用済みの HTML 断片文字列
+    public func buildBodyFragment(content: String, format: OutputFormat) -> String {
         switch format {
         case .markdown:
-            bodyHTML = convertMarkdownToHTML(content)
+            return convertMarkdownToHTML(content)
         case .html:
-            bodyHTML = wrapTablesForHorizontalScroll(in: sanitizeHTMLForPreview(content))
+            return wrapTablesForHorizontalScroll(in: sanitizeHTMLForPreview(content))
         case .plainText:
-            bodyHTML = "<pre><code>\(LayoutAnalyzer.escapeHTML(content))</code></pre>"
+            return "<pre><code>\(LayoutAnalyzer.escapeHTML(content))</code></pre>"
         }
-        return wrapInDocument(bodyHTML: bodyHTML)
     }
 
     /// Markdown 文字列をプレビュー用の安全な HTML 断片へ変換する
@@ -643,7 +655,7 @@ public struct PreviewHTMLBuilder: Sendable {
     /// リンク URL がプレビュー用 `href` に出力して安全なスキームかどうかを判定する
     /// - Parameter urlString: 判定対象の URL 文字列
     /// - Returns: 安全なスキーム（http/https/mailto/アンカー/相対パス）であれば true
-    private func isSafeLinkURL(_ urlString: String) -> Bool {
+    public static func isSafeLinkURL(_ urlString: String) -> Bool {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !trimmed.isEmpty else { return false }
         if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") || trimmed.hasPrefix("mailto:") || trimmed.hasPrefix("#") || trimmed.hasPrefix("/") {
@@ -651,6 +663,13 @@ public struct PreviewHTMLBuilder: Sendable {
         }
         // スキーム（コロン）を含まない相対パスのみ許容し、javascript: や data: 等を拒否する
         return !trimmed.contains(":")
+    }
+
+    /// リンク URL がプレビュー用 `href` に出力して安全なスキームかどうかを判定する（インスタンス用委譲ヘルパー）
+    /// - Parameter urlString: 判定対象の URL 文字列
+    /// - Returns: 安全なスキーム（http/https/mailto/アンカー/相対パス）であれば true
+    private func isSafeLinkURL(_ urlString: String) -> Bool {
+        Self.isSafeLinkURL(urlString)
     }
 
     // MARK: - HTML テンプレート・テーブルラッパー
@@ -674,9 +693,41 @@ public struct PreviewHTMLBuilder: Sendable {
 
     /// 本文 HTML を CSP・ライト／ダークモード対応 CSS 付きの完全な HTML5 ドキュメントへ包む
     /// - Parameter bodyHTML: `<body>` 内に埋め込む HTML 断片
+    /// - Parameter editable: リッチテキスト編集モード（`contenteditable`）を有効にする場合は true
     /// - Returns: 完全な HTML ドキュメント文字列
-    private func wrapInDocument(bodyHTML: String) -> String {
-        """
+    private func wrapInDocument(bodyHTML: String, editable: Bool = false) -> String {
+        let editableCSS = editable ? """
+        body {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .ocrft-editor {
+            flex: 1 0 auto;
+            min-height: 100%;
+            outline: none;
+            cursor: text;
+        }
+        .ocrft-editor > *:first-child {
+            margin-top: 0;
+        }
+        .ocrft-editor > *:last-child {
+            margin-bottom: 0;
+        }
+        .ocrft-editor a {
+            cursor: text;
+        }
+        .ocrft-editor th, .ocrft-editor td {
+            min-width: 24px;
+            min-height: 1.4em;
+        }
+        """ : ""
+
+        let renderedBody = editable
+            ? "<div id=\"ocrft-editor\" class=\"ocrft-editor\" contenteditable=\"true\" spellcheck=\"false\">\n\(bodyHTML)\n</div>"
+            : bodyHTML
+
+        return """
         <!DOCTYPE html>
         <html lang="ja">
         <head>
@@ -811,10 +862,11 @@ public struct PreviewHTMLBuilder: Sendable {
         tbody tr:nth-child(even) td {
             background: var(--table-stripe-bg);
         }
+        \(editableCSS)
         </style>
         </head>
         <body>
-        \(bodyHTML)
+        \(renderedBody)
         </body>
         </html>
         """

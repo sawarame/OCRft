@@ -22,13 +22,34 @@
 "drawer.help.close" = "关闭 (Esc)";
 "drawer.format.label" = "输出格式";
 "drawer.view_mode.label" = "显示模式";
-"drawer.view_mode.source" = "编辑";
+"drawer.view_mode.source" = "源码";
 "drawer.view_mode.preview" = "预览";
 "drawer.view_mode.source.help" = "编辑源文本";
-"drawer.view_mode.preview.help" = "预览渲染结果";
+"drawer.view_mode.preview.help" = "预览并进行富文本编辑";
 "drawer.preview.empty" = "没有可预览的文本";
 "drawer.copy_and_close.button" = "复制并关闭 (⏎)";
 "drawer.copy_and_close.help" = "复制到剪贴板并关闭面板 (⏎ / ⌘⏎)";
+
+/* リッチテキスト編集ツールバー・リンクポップオーバー */
+"rich_text.toolbar.heading" = "文本样式";
+"rich_text.toolbar.bold" = "粗体 (⌘B)";
+"rich_text.toolbar.italic" = "斜体 (⌘I)";
+"rich_text.toolbar.strikethrough" = "删除线 (⇧⌘X)";
+"rich_text.toolbar.inline_code" = "行内代码 (⌘E)";
+"rich_text.toolbar.unordered_list" = "无序列表";
+"rich_text.toolbar.ordered_list" = "有序列表";
+"rich_text.toolbar.blockquote" = "引用";
+"rich_text.toolbar.link" = "插入或编辑链接";
+"rich_text.block.paragraph" = "正文";
+"rich_text.block.heading1" = "标题 1";
+"rich_text.block.heading2" = "标题 2";
+"rich_text.block.heading3" = "标题 3";
+"rich_text.link.title" = "链接 URL";
+"rich_text.link.placeholder" = "https://example.com";
+"rich_text.link.apply" = "应用";
+"rich_text.link.remove" = "移除";
+"rich_text.link.cancel" = "取消";
+"rich_text.link.invalid_url" = "请输入安全的 URL（http、https、mailto 或相对路径）";
 
 "preview.analyzing" = "解析中...";
 "preview.drop_prompt.title" = "将图像拖放到此处";

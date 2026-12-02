@@ -121,5 +121,38 @@ struct PreviewHTMLBuilderTests {
         #expect(!document.contains("<iframe"))
         #expect(!document.contains("onclick="))
         #expect(!document.contains("javascript:alert"))
+        #expect(!document.contains("contenteditable"))
+    }
+
+    /// 編集可能モード（editable: true）で contenteditable コンテナが付与されつつ CSP・サニタイズが維持されることを検証する
+    @Test("編集可能プレビュー HTML 生成および安全リンク URL 判定")
+    func buildEditablePreviewDocumentAndValidateSafeLinkURLs() {
+        let editableDoc = builder.buildDocument(
+            content: "## 見出し\n\n本文テキスト",
+            format: .markdown,
+            editable: true
+        )
+
+        #expect(editableDoc.contains(PreviewHTMLBuilder.contentSecurityPolicy))
+        #expect(editableDoc.contains("id=\"ocrft-editor\""))
+        #expect(editableDoc.contains("contenteditable=\"true\""))
+        #expect(editableDoc.contains("<h2>見出し</h2>"))
+        #expect(editableDoc.contains("<p>本文テキスト</p>"))
+
+        // 安全スキーム判定
+        #expect(PreviewHTMLBuilder.isSafeLinkURL("https://example.com"))
+        #expect(PreviewHTMLBuilder.isSafeLinkURL("http://example.com/path"))
+        #expect(PreviewHTMLBuilder.isSafeLinkURL("mailto:test@example.com"))
+        #expect(PreviewHTMLBuilder.isSafeLinkURL("#section-1"))
+        #expect(PreviewHTMLBuilder.isSafeLinkURL("/docs/guide"))
+        #expect(PreviewHTMLBuilder.isSafeLinkURL("relative/page.html"))
+
+        // 危険・無効スキーム拒否
+        #expect(!PreviewHTMLBuilder.isSafeLinkURL(""))
+        #expect(!PreviewHTMLBuilder.isSafeLinkURL("   "))
+        #expect(!PreviewHTMLBuilder.isSafeLinkURL("javascript:alert(1)"))
+        #expect(!PreviewHTMLBuilder.isSafeLinkURL("JAVASCRIPT:void(0)"))
+        #expect(!PreviewHTMLBuilder.isSafeLinkURL("vbscript:msgbox(1)"))
+        #expect(!PreviewHTMLBuilder.isSafeLinkURL("data:text/html,<script>alert(1)</script>"))
     }
 }

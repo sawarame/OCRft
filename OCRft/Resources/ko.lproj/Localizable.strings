@@ -22,13 +22,34 @@
 "drawer.help.close" = "닫기 (Esc)";
 "drawer.format.label" = "출력 형식";
 "drawer.view_mode.label" = "보기 모드";
-"drawer.view_mode.source" = "편집";
+"drawer.view_mode.source" = "소스";
 "drawer.view_mode.preview" = "미리보기";
 "drawer.view_mode.source.help" = "소스 텍스트 편집";
-"drawer.view_mode.preview.help" = "렌더링 결과 미리보기";
+"drawer.view_mode.preview.help" = "미리보기 및 리치 텍스트 편집";
 "drawer.preview.empty" = "미리볼 텍스트가 없습니다";
 "drawer.copy_and_close.button" = "복사 후 닫기 (⏎)";
 "drawer.copy_and_close.help" = "클립보드에 복사하고 패널 닫기 (⏎ / ⌘⏎)";
+
+/* リッチテキスト編集ツールバー・リンクポップオーバー */
+"rich_text.toolbar.heading" = "텍스트 스타일";
+"rich_text.toolbar.bold" = "굵게 (⌘B)";
+"rich_text.toolbar.italic" = "기울임꼴 (⌘I)";
+"rich_text.toolbar.strikethrough" = "취소선 (⇧⌘X)";
+"rich_text.toolbar.inline_code" = "인라인 코드 (⌘E)";
+"rich_text.toolbar.unordered_list" = "글머리 기호 목록";
+"rich_text.toolbar.ordered_list" = "번호 매기기 목록";
+"rich_text.toolbar.blockquote" = "인용구";
+"rich_text.toolbar.link" = "링크 삽입 및 편집";
+"rich_text.block.paragraph" = "본문";
+"rich_text.block.heading1" = "제목 1";
+"rich_text.block.heading2" = "제목 2";
+"rich_text.block.heading3" = "제목 3";
+"rich_text.link.title" = "링크 URL";
+"rich_text.link.placeholder" = "https://example.com";
+"rich_text.link.apply" = "적용";
+"rich_text.link.remove" = "제거";
+"rich_text.link.cancel" = "취소";
+"rich_text.link.invalid_url" = "안전한 URL(http, https, mailto 또는 상대 경로)을 입력하세요";
 
 "preview.analyzing" = "분석 중...";
 "preview.drop_prompt.title" = "이미지를 여기에 놓으세요";
