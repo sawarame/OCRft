@@ -12,7 +12,88 @@ final class FloatingDrawerPanel: NSPanel {
     override var canBecomeMain: Bool { true }
 }
 
-/// メニューバー常駐アイコン（NSStatusItem）とフローティング NSPanel の表示・キーボード操作を制御するコントローラ
+/// メインポップアップの外側クリック・フォーカス喪失時の自動クローズ可否および二重トグル抑止を判定するポリシー
+enum PanelAutoClosePolicy {
+    /// ステータスバーアイコンクリック直後の自動クローズに続く再オープンを抑止する猶予秒数
+    static let statusItemReopenDebounceInterval: TimeInterval = 0.3
+
+    /// ウィンドウのキーフォーカス喪失またはアプリ非アクティブ化時にポップアップを自動クローズすべきかを判定する
+    /// - Parameter isPanelVisible: ポップアップが現在表示中かどうか
+    /// - Parameter isPresentingFilePanel: 画像ファイル選択パネル（NSOpenPanel）を表示中かどうか
+    /// - Parameter hasAttachedSheet: ポップアップにモーダルシートがアタッチされているかどうか
+    /// - Parameter isShowingStatusContextMenu: ステータスバーアイコンの右クリックメニューを表示中かどうか
+    /// - Parameter isClickingStatusItem: ステータスバーアイコン上でマウスボタンが押下中かどうか
+    /// - Returns: 自動クローズすべき場合は true
+    static func shouldAutoCloseOnFocusLoss(
+        isPanelVisible: Bool,
+        isPresentingFilePanel: Bool,
+        hasAttachedSheet: Bool,
+        isShowingStatusContextMenu: Bool,
+        isClickingStatusItem: Bool
+    ) -> Bool {
+        guard isPanelVisible else { return false }
+        if isPresentingFilePanel || hasAttachedSheet || isShowingStatusContextMenu || isClickingStatusItem {
+            return false
+        }
+        return true
+    }
+
+    /// マウスダウンイベント発生時にポップアップを自動クローズすべきかを判定する
+    /// - Parameter isPanelVisible: ポップアップが現在表示中かどうか
+    /// - Parameter isPresentingFilePanel: 画像ファイル選択パネル（NSOpenPanel）を表示中かどうか
+    /// - Parameter hasAttachedSheet: ポップアップにモーダルシートがアタッチされているかどうか
+    /// - Parameter isShowingStatusContextMenu: ステータスバーアイコンの右クリックメニューを表示中かどうか
+    /// - Parameter isInsidePanelHierarchy: クリック対象がポップアップ本体またはその子ウィンドウ・シート内かどうか
+    /// - Parameter isInsideStatusItem: クリック対象がステータスバーアイコン領域内かどうか
+    /// - Parameter eventTimestamp: マウスダウンイベントのシステム稼働タイムスタンプ（取得不可時は nil）
+    /// - Parameter lastPresentedUptime: 直近にポップアップを表示した時刻のシステム稼働時間（未表示時は nil）
+    /// - Returns: 自動クローズすべき場合は true
+    static func shouldAutoCloseOnMouseDown(
+        isPanelVisible: Bool,
+        isPresentingFilePanel: Bool,
+        hasAttachedSheet: Bool,
+        isShowingStatusContextMenu: Bool,
+        isInsidePanelHierarchy: Bool,
+        isInsideStatusItem: Bool,
+        eventTimestamp: TimeInterval?,
+        lastPresentedUptime: TimeInterval?
+    ) -> Bool {
+        guard isPanelVisible else { return false }
+        if isPresentingFilePanel || hasAttachedSheet || isShowingStatusContextMenu {
+            return false
+        }
+        if isInsidePanelHierarchy || isInsideStatusItem {
+            return false
+        }
+        // パネル表示前に発生してキューに残っていた古いマウスダウンイベントでは誤って閉じない
+        if let eventTimestamp, eventTimestamp > 0,
+           let lastPresentedUptime, eventTimestamp <= lastPresentedUptime {
+            return false
+        }
+        return true
+    }
+
+    /// ステータスバーアイコンの左クリック時に、直前の自動クローズに伴う二重トグル再表示を抑止すべきかを判定する
+    /// - Parameter isPanelVisible: クリック時点でポップアップが表示中かどうか
+    /// - Parameter lastAutoCloseOnStatusItemUptime: ステータスバーアイコン上にカーソルがある状態で自動クローズした時刻
+    /// - Parameter currentUptime: 現在のシステム稼働時間
+    /// - Parameter debounceInterval: 再表示を抑止する猶予秒数
+    /// - Returns: 再表示を抑止して閉じた状態を維持すべき場合は true
+    static func shouldSuppressStatusItemReopen(
+        isPanelVisible: Bool,
+        lastAutoCloseOnStatusItemUptime: TimeInterval?,
+        currentUptime: TimeInterval,
+        debounceInterval: TimeInterval = statusItemReopenDebounceInterval
+    ) -> Bool {
+        guard !isPanelVisible, let lastAutoCloseOnStatusItemUptime else {
+            return false
+        }
+        let elapsed = currentUptime - lastAutoCloseOnStatusItemUptime
+        return elapsed >= 0 && elapsed <= debounceInterval
+    }
+}
+
+/// メニューバー常駐アイコン（NSStatusItem）とフローティング NSPanel の表示・キーボード操作・自動クローズを制御するコントローラ
 @MainActor
 final class PanelWindowController: NSObject, NSWindowDelegate {
     /// パネルの標準サイズ（横幅 440px、高さ 640px）
@@ -26,36 +107,56 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
     private var languageObserverToken: UUID?
     /// 設定ウィンドウを開くコールバック
     private let onOpenSettings: (() -> Void)?
+    /// システム稼働時間を取得するクロージャ（単体テストで時刻を制御可能）
+    private let uptimeProvider: () -> TimeInterval
     /// メニューバー常駐アイテム
     private var statusItem: NSStatusItem?
     /// フローティングパネル本体
     private var panel: FloatingDrawerPanel?
     /// キーボードショートカット用のローカルイベントモニター
     private var keyEventMonitor: Any?
+    /// 他アプリ・デスクトップ上のパネル外クリックを監視するグローバルイベントモニター
+    private var globalMouseDownMonitor: Any?
+    /// 自アプリ内でのパネル外クリックを監視するローカルイベントモニター
+    private var localMouseDownMonitor: Any?
+    /// アプリ非アクティブ化（⌘Tab 等の他アプリ切替）を監視する通知オブザーバ
+    private var resignActiveObserver: NSObjectProtocol?
+    /// 画像ファイル選択用の NSOpenPanel シートを表示中かどうか
+    private(set) var isPresentingFilePanel: Bool = false
+    /// ステータスバーアイコンの右クリックコンテキストメニューを表示中かどうか
+    private(set) var isShowingStatusContextMenu: Bool = false
+    /// 直近にポップアップを表示した時刻のシステム稼働時間
+    private var lastPresentedUptime: TimeInterval?
+    /// ステータスバーアイコン上にカーソルがある状態で自動クローズした時刻
+    private var lastAutoCloseOnStatusItemUptime: TimeInterval?
 
     /// PanelWindowController を初期化する
     /// - Parameter viewModel: 使用する OCRDrawerViewModel
     /// - Parameter languageManager: 表示言語を管理する AppLanguageManager（省略時は viewModel のマネージャを共用）
     /// - Parameter onOpenSettings: 設定ウィンドウを開くコールバック
+    /// - Parameter uptimeProvider: システム稼働時間取得クロージャ（既定は ProcessInfo.processInfo.systemUptime）
     /// - Returns: 初期化された PanelWindowController インスタンス
     init(
         viewModel: OCRDrawerViewModel = OCRDrawerViewModel(),
         languageManager: AppLanguageManager? = nil,
-        onOpenSettings: (() -> Void)? = nil
+        onOpenSettings: (() -> Void)? = nil,
+        uptimeProvider: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.viewModel = viewModel
         self.languageManager = languageManager ?? viewModel.languageManager
         self.onOpenSettings = onOpenSettings
+        self.uptimeProvider = uptimeProvider
         super.init()
         setupStatusItem()
         setupPanel()
         installKeyEventMonitor()
+        installResignActiveObserver()
         self.languageObserverToken = self.languageManager.addLanguageChangeListener { [weak self] _ in
             self?.updateLocalizedChrome()
         }
     }
 
-    /// アプリ終了時にローカルイベントモニターおよび言語変更リスナーを解除する
+    /// アプリ終了時にイベントモニター・通知オブザーバおよび言語変更リスナーを解除する
     func cleanup() {
         if let token = languageObserverToken {
             languageManager.removeLanguageChangeListener(token)
@@ -65,6 +166,14 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
             NSEvent.removeMonitor(monitor)
             keyEventMonitor = nil
         }
+        removeOutsideClickMonitors()
+        if let observer = resignActiveObserver {
+            NotificationCenter.default.removeObserver(observer)
+            resignActiveObserver = nil
+        }
+        isPresentingFilePanel = false
+        isShowingStatusContextMenu = false
+        lastAutoCloseOnStatusItemUptime = nil
     }
 
     /// ステータスアイテムのツールチップ等を現在言語へ即時更新する
@@ -130,7 +239,7 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
                 self?.openFileDialog()
             },
             onOpenSettings: { [weak self] in
-                self?.onOpenSettings?()
+                self?.openSettingsFromPanel()
             },
             onClose: { [weak self] in
                 self?.hidePanel()
@@ -170,19 +279,95 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// アプリ非アクティブ化（他アプリへのフォーカス移動）を監視する通知オブザーバを登録する
+    private func installResignActiveObserver() {
+        guard resignActiveObserver == nil else { return }
+        resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: NSApp,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleApplicationDidResignActive()
+            }
+        }
+    }
+
+    /// パネル表示中のみ外側クリックを監視するグローバル・ローカルのマウスダウンモニターを登録する
+    private func installOutsideClickMonitors() {
+        if globalMouseDownMonitor == nil {
+            globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            ) { [weak self] event in
+                let eventTimestamp = event.timestamp
+                let screenPoint = NSEvent.mouseLocation
+                Task { @MainActor [weak self] in
+                    self?.handleGlobalMouseDown(
+                        at: screenPoint,
+                        eventTimestamp: eventTimestamp
+                    )
+                }
+            }
+        }
+
+        if localMouseDownMonitor == nil {
+            localMouseDownMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            ) { [weak self] event in
+                let eventWindow = event.window
+                let eventTimestamp = event.timestamp
+                let screenPoint = NSEvent.mouseLocation
+                MainActor.assumeIsolated {
+                    self?.handleLocalMouseDown(
+                        window: eventWindow,
+                        screenPoint: screenPoint,
+                        eventTimestamp: eventTimestamp
+                    )
+                }
+                return event
+            }
+        }
+    }
+
+    /// パネル外クリック監視用のグローバル・ローカルイベントモニターを解除する
+    private func removeOutsideClickMonitors() {
+        if let monitor = globalMouseDownMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalMouseDownMonitor = nil
+        }
+        if let monitor = localMouseDownMonitor {
+            NSEvent.removeMonitor(monitor)
+            localMouseDownMonitor = nil
+        }
+    }
+
     /// ステータスアイテムのクリック（左クリック: 開閉トグル、右クリック: コンテキストメニュー）を処理する
     /// - Parameter sender: クリック元オブジェクト
     @objc private func handleStatusItemClick(_ sender: Any?) {
         guard let event = NSApp.currentEvent else {
-            togglePanel()
+            handleStatusItemLeftClick()
             return
         }
 
         if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
             showStatusContextMenu()
         } else {
-            togglePanel()
+            handleStatusItemLeftClick()
         }
+    }
+
+    /// ステータスアイテム左クリック時の開閉トグルを二重トグル防止付きで処理する
+    func handleStatusItemLeftClick() {
+        if PanelAutoClosePolicy.shouldSuppressStatusItemReopen(
+            isPanelVisible: isPanelVisible,
+            lastAutoCloseOnStatusItemUptime: lastAutoCloseOnStatusItemUptime,
+            currentUptime: uptimeProvider()
+        ) {
+            lastAutoCloseOnStatusItemUptime = nil
+            return
+        }
+        lastAutoCloseOnStatusItemUptime = nil
+        togglePanel()
     }
 
     /// ステータスアイテム右クリック時のコンテキストメニューを表示する
@@ -229,10 +414,14 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
 
+        isShowingStatusContextMenu = true
+        defer {
+            isShowingStatusContextMenu = false
+            // 次回の左クリックを通常アクションで受けるためメニュー参照を戻す
+            statusItem.menu = nil
+        }
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
-        // 次回の左クリックを通常アクションで受けるためメニュー参照を戻す
-        statusItem.menu = nil
     }
 
     /// メニュー項目からパネル開閉を行うアクション
@@ -248,7 +437,7 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
 
     /// メニュー項目から設定ウィンドウを開くアクション
     @objc private func openSettingsMenuAction() {
-        onOpenSettings?()
+        openSettingsFromPanel()
     }
 
     /// メニュー項目からアプリを終了するアクション
@@ -268,6 +457,18 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         panel
     }
 
+    /// パネル外クリック監視モニターが現在有効かどうかを返す（単体テストでのライフサイクル検証用）
+    /// - Returns: グローバルまたはローカルのマウスダウンモニターが登録されていれば true
+    var hasActiveOutsideClickMonitors: Bool {
+        globalMouseDownMonitor != nil || localMouseDownMonitor != nil
+    }
+
+    /// アプリ非アクティブ化通知オブザーバが現在有効かどうかを返す（単体テストでのライフサイクル検証用）
+    /// - Returns: 通知オブザーバが登録されていれば true
+    var hasActiveResignActiveObserver: Bool {
+        resignActiveObserver != nil
+    }
+
     /// パネルの表示・非表示をトグルする
     func togglePanel() {
         if panel?.isVisible == true {
@@ -284,12 +485,15 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         if !wasVisible {
             positionPanel(panel)
         }
+        lastPresentedUptime = uptimeProvider()
+        lastAutoCloseOnStatusItemUptime = nil
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         if !wasVisible {
             // テキスト編集中ではない初期状態にして Return での Copy & Close を即座に使えるようにする
             panel.makeFirstResponder(nil)
         }
+        installOutsideClickMonitors()
         viewModel.handlePanelPresented()
     }
 
@@ -318,19 +522,23 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         )
         panel.setFrame(targetFrame, display: true)
 
+        lastPresentedUptime = uptimeProvider()
+        lastAutoCloseOnStatusItemUptime = nil
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         if !wasVisible {
             panel.makeFirstResponder(nil)
         }
+        installOutsideClickMonitors()
 
         if !skipClipboardAutoAnalysis {
             viewModel.handlePanelPresented()
         }
     }
 
-    /// パネルを非表示にする
+    /// パネルを非表示にし、パネル外クリック監視モニターを解除する
     func hidePanel() {
+        removeOutsideClickMonitors()
         panel?.orderOut(nil)
     }
 
@@ -343,7 +551,163 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
 
     /// 画像ファイル選択用の NSOpenPanel を表示する
     func openFileDialog() {
-        viewModel.openFilePanel(relativeTo: panel)
+        isPresentingFilePanel = true
+        viewModel.openFilePanel(relativeTo: panel) { [weak self] in
+            self?.isPresentingFilePanel = false
+        }
+    }
+
+    /// ポップアップを閉じた上で設定ウィンドウを前面表示する
+    func openSettingsFromPanel() {
+        hidePanel()
+        onOpenSettings?()
+    }
+
+    /// フローティングパネルがキーウィンドウでなくなった際に、例外条件に該当しなければ自動クローズする
+    /// - Parameter notification: キーフォーカス喪失通知
+    func windowDidResignKey(_ notification: Notification) {
+        if let targetWindow = notification.object as? NSWindow,
+           let panel,
+           targetWindow !== panel {
+            return
+        }
+        let cursorLocation = NSEvent.mouseLocation
+        let isClickingStatusItem = (NSEvent.pressedMouseButtons != 0) && isPointInsideStatusItemButton(cursorLocation)
+        handleFocusLoss(isClickingStatusItem: isClickingStatusItem, cursorLocation: cursorLocation)
+    }
+
+    /// アプリ全体が非アクティブになった際（⌘Tab 等の他アプリ切替）に、例外条件に該当しなければ自動クローズする
+    func handleApplicationDidResignActive() {
+        let cursorLocation = NSEvent.mouseLocation
+        let isClickingStatusItem = (NSEvent.pressedMouseButtons != 0) && isPointInsideStatusItemButton(cursorLocation)
+        handleFocusLoss(isClickingStatusItem: isClickingStatusItem, cursorLocation: cursorLocation)
+    }
+
+    /// フォーカス喪失イベントを評価し、自動クローズ条件を満たす場合にパネルを閉じる
+    /// - Parameter isClickingStatusItem: ステータスバーアイコン上でマウスボタンが押下中かどうか
+    /// - Parameter cursorLocation: フォーカス喪失時点のスクリーン座標カーソル位置
+    /// - Parameter isCursorOnStatusItemOverride: テスト用にステータスバーアイコン上判定を明示指定する場合の値
+    func handleFocusLoss(
+        isClickingStatusItem: Bool = false,
+        cursorLocation: NSPoint? = nil,
+        isCursorOnStatusItemOverride: Bool? = nil
+    ) {
+        let shouldClose = PanelAutoClosePolicy.shouldAutoCloseOnFocusLoss(
+            isPanelVisible: isPanelVisible,
+            isPresentingFilePanel: isPresentingFilePanel,
+            hasAttachedSheet: panel?.attachedSheet != nil,
+            isShowingStatusContextMenu: isShowingStatusContextMenu,
+            isClickingStatusItem: isClickingStatusItem
+        )
+        guard shouldClose else { return }
+
+        let isCursorOnStatusItem = isCursorOnStatusItemOverride
+            ?? cursorLocation.map { isPointInsideStatusItemButton($0) }
+            ?? false
+        autoClosePanel(isCursorOnStatusItem: isCursorOnStatusItem)
+    }
+
+    /// 他アプリ・デスクトップ上でのグローバルマウスダウンイベントを評価し、パネル外クリックであれば自動クローズする
+    /// - Parameter screenPoint: クリック発生時のスクリーン座標
+    /// - Parameter eventTimestamp: イベント発生時のシステム稼働タイムスタンプ
+    func handleGlobalMouseDown(at screenPoint: NSPoint, eventTimestamp: TimeInterval?) {
+        let isInsidePanel = panel?.frame.contains(screenPoint) ?? false
+        let isInsideStatusItem = isPointInsideStatusItemButton(screenPoint)
+        let shouldClose = PanelAutoClosePolicy.shouldAutoCloseOnMouseDown(
+            isPanelVisible: isPanelVisible,
+            isPresentingFilePanel: isPresentingFilePanel,
+            hasAttachedSheet: panel?.attachedSheet != nil,
+            isShowingStatusContextMenu: isShowingStatusContextMenu,
+            isInsidePanelHierarchy: isInsidePanel,
+            isInsideStatusItem: isInsideStatusItem,
+            eventTimestamp: eventTimestamp,
+            lastPresentedUptime: lastPresentedUptime
+        )
+        guard shouldClose else { return }
+        autoClosePanel(isCursorOnStatusItem: isInsideStatusItem)
+    }
+
+    /// 自アプリ内でのローカルマウスダウンイベントを評価し、パネル階層およびステータスバー以外のクリックであれば自動クローズする
+    /// - Parameter window: クリック先の NSWindow
+    /// - Parameter screenPoint: クリック発生時のスクリーン座標
+    /// - Parameter eventTimestamp: イベント発生時のシステム稼働タイムスタンプ
+    func handleLocalMouseDown(window: NSWindow?, screenPoint: NSPoint, eventTimestamp: TimeInterval?) {
+        let isInsidePanelHierarchy = isWindowInsidePanelHierarchy(window)
+            || (window == nil && (panel?.frame.contains(screenPoint) == true))
+        let isInsideStatusItem = isWindowStatusItem(window) || isPointInsideStatusItemButton(screenPoint)
+        let shouldClose = PanelAutoClosePolicy.shouldAutoCloseOnMouseDown(
+            isPanelVisible: isPanelVisible,
+            isPresentingFilePanel: isPresentingFilePanel,
+            hasAttachedSheet: panel?.attachedSheet != nil,
+            isShowingStatusContextMenu: isShowingStatusContextMenu,
+            isInsidePanelHierarchy: isInsidePanelHierarchy,
+            isInsideStatusItem: isInsideStatusItem,
+            eventTimestamp: eventTimestamp,
+            lastPresentedUptime: lastPresentedUptime
+        )
+        guard shouldClose else { return }
+        autoClosePanel(isCursorOnStatusItem: isInsideStatusItem)
+    }
+
+    /// 単体テスト用にファイル選択パネル表示中フラグを更新する
+    /// - Parameter isPresenting: 表示中として扱う場合は true
+    func setPresentingFilePanelForTesting(_ isPresenting: Bool) {
+        isPresentingFilePanel = isPresenting
+    }
+
+    /// 単体テスト用にステータスバー右クリックメニュー表示中フラグを更新する
+    /// - Parameter isShowing: 表示中として扱う場合は true
+    func setShowingStatusContextMenuForTesting(_ isShowing: Bool) {
+        isShowingStatusContextMenu = isShowing
+    }
+
+    /// 自動クローズを実行し、ステータスバーアイコン上でのクローズだった場合は二重トグル防止用の時刻を記録する
+    /// - Parameter isCursorOnStatusItem: クローズ時点でカーソルがステータスバーアイコン上にあったかどうか
+    private func autoClosePanel(isCursorOnStatusItem: Bool) {
+        if isCursorOnStatusItem {
+            lastAutoCloseOnStatusItemUptime = uptimeProvider()
+        }
+        hidePanel()
+    }
+
+    /// 指定ウィンドウがメインポップアップ本体、アタッチ済みシート、または子ウィンドウのいずれかに該当するかを判定する
+    /// - Parameter window: 判定対象の NSWindow
+    /// - Returns: ポップアップ階層内のウィンドウであれば true
+    private func isWindowInsidePanelHierarchy(_ window: NSWindow?) -> Bool {
+        guard let panel, let window else { return false }
+        if window === panel {
+            return true
+        }
+        if window === panel.attachedSheet || window.sheetParent === panel {
+            return true
+        }
+        if window.parent === panel {
+            return true
+        }
+        if panel.childWindows?.contains(where: { $0 === window }) == true {
+            return true
+        }
+        return false
+    }
+
+    /// 指定ウィンドウが OCRft のステータスバーアイコン用ウィンドウと一致するかを判定する
+    /// - Parameter window: 判定対象の NSWindow
+    /// - Returns: ステータスバーアイコンのウィンドウであれば true
+    private func isWindowStatusItem(_ window: NSWindow?) -> Bool {
+        guard let window, let buttonWindow = statusItem?.button?.window else { return false }
+        return window === buttonWindow
+    }
+
+    /// 指定したスクリーン座標が OCRft のステータスバーアイコン領域内に含まれるかを判定する
+    /// - Parameter screenPoint: 判定対象のスクリーン座標
+    /// - Returns: ステータスバーアイコン領域内であれば true
+    private func isPointInsideStatusItemButton(_ screenPoint: NSPoint) -> Bool {
+        guard let button = statusItem?.button,
+              let buttonWindow = button.window else {
+            return false
+        }
+        let buttonRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        return buttonRect.contains(screenPoint)
     }
 
     /// パネルをステータスアイテム直下（取得できない場合は画面右端）に配置する
@@ -435,7 +799,7 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
                 openFileDialog()
                 return true
             case ",":
-                onOpenSettings?()
+                openSettingsFromPanel()
                 return true
             case "v":
                 // クリップボードに画像があれば再解析を実行する
