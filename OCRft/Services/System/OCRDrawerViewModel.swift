@@ -306,7 +306,11 @@ final class OCRDrawerViewModel {
 
     /// NSOpenPanel を開いてユーザーに画像ファイルを選択させ、解析を実行する
     /// - Parameter parentWindow: シート表示先または前面化する親ウィンドウ
-    func openFilePanel(relativeTo parentWindow: NSWindow? = nil) {
+    /// - Parameter onCompletion: ファイル選択パネルが閉じられた後に呼ばれる完了コールバック
+    func openFilePanel(
+        relativeTo parentWindow: NSWindow? = nil,
+        onCompletion: (@MainActor () -> Void)? = nil
+    ) {
         let panel = NSOpenPanel()
         panel.title = languageManager.localizedString("open_panel.title")
         panel.allowsMultipleSelection = false
@@ -315,6 +319,9 @@ final class OCRDrawerViewModel {
         panel.allowedContentTypes = [.image, .png, .jpeg, .tiff, .webP, .heic, .bmp, .gif]
 
         let handleSelection: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            defer {
+                onCompletion?()
+            }
             guard response == .OK, let url = panel.url else { return }
             self?.loadImage(from: url)
         }

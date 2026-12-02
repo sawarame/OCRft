@@ -1489,6 +1489,285 @@ final class OCRftAppTests: XCTestCase {
         XCTAssertEqual(panel.frame.size, NSSize(width: 440, height: 640))
     }
 
+    /// PanelAutoClosePolicy のフォーカス喪失・外側クリック・二重トグル抑止の純粋判定ロジックを検証する
+    func testPanelAutoClosePolicyDecisions() {
+        // フォーカス喪失: 表示中かつ例外なしなら自動クローズする
+        XCTAssertTrue(
+            PanelAutoClosePolicy.shouldAutoCloseOnFocusLoss(
+                isPanelVisible: true,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: false,
+                isShowingStatusContextMenu: false,
+                isClickingStatusItem: false
+            )
+        )
+        // 非表示時・ファイル選択中・シート表示中・右クリックメニュー表示中・ステータスアイコン押下中は閉じない
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldAutoCloseOnFocusLoss(
+                isPanelVisible: false,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: false,
+                isShowingStatusContextMenu: false,
+                isClickingStatusItem: false
+            )
+        )
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldAutoCloseOnFocusLoss(
+                isPanelVisible: true,
+                isPresentingFilePanel: true,
+                hasAttachedSheet: false,
+                isShowingStatusContextMenu: false,
+                isClickingStatusItem: false
+            )
+        )
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldAutoCloseOnFocusLoss(
+                isPanelVisible: true,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: true,
+                isShowingStatusContextMenu: false,
+                isClickingStatusItem: false
+            )
+        )
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldAutoCloseOnFocusLoss(
+                isPanelVisible: true,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: false,
+                isShowingStatusContextMenu: true,
+                isClickingStatusItem: false
+            )
+        )
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldAutoCloseOnFocusLoss(
+                isPanelVisible: true,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: false,
+                isShowingStatusContextMenu: false,
+                isClickingStatusItem: true
+            )
+        )
+
+        // マウスダウン: パネル外かつ表示後のイベントであれば自動クローズする
+        XCTAssertTrue(
+            PanelAutoClosePolicy.shouldAutoCloseOnMouseDown(
+                isPanelVisible: true,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: false,
+                isShowingStatusContextMenu: false,
+                isInsidePanelHierarchy: false,
+                isInsideStatusItem: false,
+                eventTimestamp: 101.0,
+                lastPresentedUptime: 100.0
+            )
+        )
+        // パネル階層内・ステータスアイコン内・表示以前タイムスタンプ・シート表示中は閉じない
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldAutoCloseOnMouseDown(
+                isPanelVisible: true,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: false,
+                isShowingStatusContextMenu: false,
+                isInsidePanelHierarchy: true,
+                isInsideStatusItem: false,
+                eventTimestamp: 101.0,
+                lastPresentedUptime: 100.0
+            )
+        )
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldAutoCloseOnMouseDown(
+                isPanelVisible: true,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: false,
+                isShowingStatusContextMenu: false,
+                isInsidePanelHierarchy: false,
+                isInsideStatusItem: true,
+                eventTimestamp: 101.0,
+                lastPresentedUptime: 100.0
+            )
+        )
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldAutoCloseOnMouseDown(
+                isPanelVisible: true,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: false,
+                isShowingStatusContextMenu: false,
+                isInsidePanelHierarchy: false,
+                isInsideStatusItem: false,
+                eventTimestamp: 100.0,
+                lastPresentedUptime: 100.0
+            )
+        )
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldAutoCloseOnMouseDown(
+                isPanelVisible: true,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: true,
+                isShowingStatusContextMenu: false,
+                isInsidePanelHierarchy: false,
+                isInsideStatusItem: false,
+                eventTimestamp: 101.0,
+                lastPresentedUptime: 100.0
+            )
+        )
+
+        // 二重トグル抑止: 猶予秒数以内のみ再オープンを抑止し、経過後は通常どおり再オープン可能とする
+        XCTAssertTrue(
+            PanelAutoClosePolicy.shouldSuppressStatusItemReopen(
+                isPanelVisible: false,
+                lastAutoCloseOnStatusItemUptime: 200.0,
+                currentUptime: 200.15,
+                debounceInterval: 0.3
+            )
+        )
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldSuppressStatusItemReopen(
+                isPanelVisible: false,
+                lastAutoCloseOnStatusItemUptime: 200.0,
+                currentUptime: 200.5,
+                debounceInterval: 0.3
+            )
+        )
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldSuppressStatusItemReopen(
+                isPanelVisible: true,
+                lastAutoCloseOnStatusItemUptime: 200.0,
+                currentUptime: 200.1,
+                debounceInterval: 0.3
+            )
+        )
+    }
+
+    /// PanelWindowController の外側クリック・フォーカス喪失での自動クローズ、例外保護、二重トグル防止、状態保持およびクリーンアップを検証する
+    func testPanelWindowControllerAutoCloseLifecycleAndExceptions() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        var fakeUptime: TimeInterval = 500.0
+        var openSettingsCallCount = 0
+
+        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        let controller = PanelWindowController(
+            viewModel: viewModel,
+            onOpenSettings: {
+                openSettingsCallCount += 1
+            },
+            uptimeProvider: {
+                fakeUptime
+            }
+        )
+        defer {
+            controller.hidePanel()
+            controller.cleanup()
+        }
+
+        let panel = try XCTUnwrap(controller.drawerPanel)
+
+        // 初期状態では非アクティブ化監視のみ有効、外側クリック監視はパネル非表示のため未登録
+        XCTAssertTrue(controller.hasActiveResignActiveObserver)
+        XCTAssertFalse(controller.hasActiveOutsideClickMonitors)
+
+        // パネル表示時に外側クリック監視が登録されること
+        controller.showPanel()
+        XCTAssertTrue(controller.isPanelVisible)
+        XCTAssertTrue(controller.hasActiveOutsideClickMonitors)
+
+        // 解析結果と編集テキストを設定しておく
+        let sampleImage = NSImage(size: NSSize(width: 64, height: 64))
+        viewModel.previewImage = sampleImage
+        viewModel.document = .empty
+        viewModel.editableText = "保持されるべきテキスト"
+
+        // パネル内のローカルクリックでは閉じないこと
+        let insidePoint = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+        controller.handleLocalMouseDown(window: panel, screenPoint: insidePoint, eventTimestamp: fakeUptime + 1.0)
+        XCTAssertTrue(controller.isPanelVisible)
+
+        // パネル表示以前（同一または過去タイムスタンプ）のグローバルクリックでは閉じないこと
+        let outsidePoint = NSPoint(x: panel.frame.minX - 200, y: panel.frame.minY - 200)
+        controller.handleGlobalMouseDown(at: outsidePoint, eventTimestamp: fakeUptime)
+        XCTAssertTrue(controller.isPanelVisible)
+
+        // パネル表示後の外側クリックで自動クローズされ、監視が解除され、ViewModel 状態が保持されること
+        controller.handleGlobalMouseDown(at: outsidePoint, eventTimestamp: fakeUptime + 0.5)
+        XCTAssertFalse(controller.isPanelVisible)
+        XCTAssertFalse(controller.hasActiveOutsideClickMonitors)
+        XCTAssertNotNil(viewModel.previewImage)
+        XCTAssertNotNil(viewModel.document)
+        XCTAssertEqual(viewModel.editableText, "保持されるべきテキスト")
+
+        // NSOpenPanel シート表示中フラグが立っている間は、フォーカス喪失・アプリ非アクティブ化・外側クリックのいずれでも閉じないこと
+        fakeUptime += 5.0
+        controller.showPanel()
+        controller.setPresentingFilePanelForTesting(true)
+        controller.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: panel))
+        controller.handleApplicationDidResignActive()
+        controller.handleGlobalMouseDown(at: outsidePoint, eventTimestamp: fakeUptime + 1.0)
+        XCTAssertTrue(controller.isPanelVisible)
+
+        // シート終了後は windowDidResignKey で自動クローズすること
+        controller.setPresentingFilePanelForTesting(false)
+        controller.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: panel))
+        XCTAssertFalse(controller.isPanelVisible)
+
+        // ドロップタブ経由表示中も、ステータスメニュー表示中は閉じず、終了後はアプリ非アクティブ化で閉じること
+        fakeUptime += 5.0
+        controller.showPanel(
+            atEdge: .right,
+            anchorTabFrame: NSRect(x: 1362, y: 372, width: 78, height: 156),
+            screenVisibleFrame: NSRect(x: 0, y: 0, width: 1440, height: 900),
+            skipClipboardAutoAnalysis: true
+        )
+        XCTAssertTrue(controller.isPanelVisible)
+        XCTAssertTrue(controller.hasActiveOutsideClickMonitors)
+
+        controller.setShowingStatusContextMenuForTesting(true)
+        controller.handleApplicationDidResignActive()
+        XCTAssertTrue(controller.isPanelVisible)
+
+        controller.setShowingStatusContextMenuForTesting(false)
+        controller.handleApplicationDidResignActive()
+        XCTAssertFalse(controller.isPanelVisible)
+
+        // 設定ウィンドウをパネルから開くとパネルが閉じ、設定コールバックが呼ばれること
+        fakeUptime += 5.0
+        controller.showPanel()
+        XCTAssertTrue(controller.isPanelVisible)
+        controller.openSettingsFromPanel()
+        XCTAssertFalse(controller.isPanelVisible)
+        XCTAssertEqual(openSettingsCallCount, 1)
+
+        // ステータスバーアイコン上でのフォーカス喪失自動クローズ直後の左クリックでは二重トグル再表示しないこと
+        fakeUptime += 5.0
+        controller.showPanel()
+        XCTAssertTrue(controller.isPanelVisible)
+
+        fakeUptime += 1.0
+        controller.handleFocusLoss(isClickingStatusItem: false, isCursorOnStatusItemOverride: true)
+        XCTAssertFalse(controller.isPanelVisible)
+
+        // デバウンス内の左クリックは再表示を抑止する
+        fakeUptime += 0.1
+        controller.handleStatusItemLeftClick()
+        XCTAssertFalse(controller.isPanelVisible)
+
+        // 次の左クリックでは通常どおり開く
+        fakeUptime += 0.1
+        controller.handleStatusItemLeftClick()
+        XCTAssertTrue(controller.isPanelVisible)
+
+        // 表示中の通常左クリックで素直に閉じる
+        controller.handleStatusItemLeftClick()
+        XCTAssertFalse(controller.isPanelVisible)
+
+        // cleanup() で全モニターおよび通知オブザーバが確実に解除されること
+        controller.showPanel()
+        XCTAssertTrue(controller.hasActiveOutsideClickMonitors)
+        controller.cleanup()
+        XCTAssertFalse(controller.hasActiveOutsideClickMonitors)
+        XCTAssertFalse(controller.hasActiveResignActiveObserver)
+    }
+
     /// テスト間で UserDefaults が干渉しない独立した AppLanguageManager を生成するヘルパー
     /// - Parameter selection: 初期設定する言語オプション
     /// - Parameter preferredLanguages: `system` 選択時に使用する優先言語配列
