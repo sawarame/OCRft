@@ -22,7 +22,10 @@ let package = Package(
         .testTarget(
             name: "OCRftCoreTests",
             dependencies: ["OCRftCore"],
-            path: "Tests/OCRftCoreTests"
+            path: "Tests/OCRftCoreTests",
+            resources: [
+                .copy("Fixtures")
+            ]
         )
     ]
 )
