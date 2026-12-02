@@ -23,6 +23,8 @@ struct DrawerView: View {
 
     /// ドラッグ＆ドロップのホバー状態
     @State private var isDropTargeted: Bool = false
+    /// 表示モード切り替えボタン上で現在ホバー中のモード
+    @State private var hoveredViewMode: OutputViewMode?
     /// WKWebView 内のリッチテキスト編集ブリッジを制御するコントローラ
     @State private var richTextController = RichTextEditorController()
     /// リンク URL 入力ポップオーバーの表示状態
@@ -153,7 +155,13 @@ struct DrawerView: View {
                     get: { viewModel.selectedFormat },
                     set: { newFormat in
                         isShowingLinkPopover = false
-                        viewModel.selectFormat(newFormat)
+                        if viewModel.isShowingPreview, viewModel.richTextFlushHandler != nil {
+                            Task { @MainActor in
+                                await viewModel.selectFormatWithRichTextFlush(newFormat)
+                            }
+                        } else {
+                            viewModel.selectFormat(newFormat)
+                        }
                     }
                 )
             ) {
@@ -216,7 +224,7 @@ struct DrawerView: View {
 
             Spacer(minLength: 8)
 
-            HStack(spacing: 2) {
+            HStack(spacing: 6) {
                 outputModeSegmentButton(
                     mode: .source,
                     title: lang.localizedString("drawer.view_mode.source"),
@@ -230,25 +238,20 @@ struct DrawerView: View {
                     helpText: lang.localizedString("drawer.view_mode.preview.help")
                 )
             }
-            .padding(2)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
-            )
             .accessibilityElement(children: .contain)
             .accessibilityLabel(lang.localizedString("drawer.view_mode.label"))
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.vertical, 6)
         .background(Color.primary.opacity(0.025))
     }
 
-    /// 出力表示モード切り替え用の個別セグメントボタンを構築する
+    /// 出力表示モード切り替え用の個別ボタンを構築する（未選択側も押下可能なボタンとして視認しやすい立体スタイルを適用）
     /// - Parameter mode: ボタンに対応する表示モード
     /// - Parameter title: ローカライズ済みボタンラベル
     /// - Parameter symbolName: ボタン左側に表示する SF Symbols 名
     /// - Parameter helpText: ホバー時に表示するツールチップ文言
-    /// - Returns: 選択状態に応じたスタイルを持つ切り替えボタンビュー
+    /// - Returns: 選択状態およびホバー状態に応じた明確なボタンスタイルを持つ切り替えボタンビュー
     private func outputModeSegmentButton(
         mode: OutputViewMode,
         title: String,
@@ -256,6 +259,29 @@ struct DrawerView: View {
         helpText: String
     ) -> some View {
         let isSelected = viewModel.outputViewMode == mode
+        let isHovered = hoveredViewMode == mode
+
+        let foregroundColor: Color = {
+            if isSelected {
+                return Color.white
+            }
+            return isHovered ? Color.accentColor : Color.primary
+        }()
+
+        let backgroundColor: Color = {
+            if isSelected {
+                return Color.accentColor
+            }
+            return isHovered ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor)
+        }()
+
+        let borderColor: Color = {
+            if isSelected {
+                return Color.accentColor.opacity(0.9)
+            }
+            return isHovered ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.24)
+        }()
+
         return Button {
             if mode == .preview {
                 // TextEditor のフォーカスを解除し、非編集中に Return 単体で Copy & Close が機能するようにする
@@ -276,27 +302,43 @@ struct DrawerView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: symbolName)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                 Text(title)
-                    .font(.caption.weight(isSelected ? .semibold : .regular))
+                    .font(.caption.weight(isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .foregroundStyle(foregroundColor)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
             .background(
-                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                    .fill(isSelected ? Color(nsColor: .controlBackgroundColor) : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? Color.primary.opacity(0.12) : Color.clear,
-                        lineWidth: 0.5
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(backgroundColor)
+                    .shadow(
+                        color: isSelected ? Color.clear : Color.black.opacity(0.08),
+                        radius: 1,
+                        x: 0,
+                        y: 0.5
                     )
             )
-            .contentShape(Rectangle())
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: isSelected ? 0.8 : 1.0)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            if hovering {
+                hoveredViewMode = mode
+                if !isSelected {
+                    NSCursor.pointingHand.set()
+                }
+            } else {
+                if hoveredViewMode == mode {
+                    hoveredViewMode = nil
+                }
+                NSCursor.arrow.set()
+            }
+        }
         .help(helpText)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }

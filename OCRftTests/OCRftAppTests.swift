@@ -61,8 +61,8 @@ final class OCRftAppTests: XCTestCase {
         XCTAssertFalse(service.hasImage())
     }
 
-    /// 出力フォーマット切り替え時に生成結果が再表示され手編集がリセットされることを検証する
-    func testViewModelFormatSwitchResetsManualEdits() {
+    /// 出力フォーマット切り替え時に未編集なら原本を表示し、手編集済みの場合は編集内容を相互変換して保持することを検証する
+    func testViewModelFormatSwitchPreservesManualEdits() {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
 
@@ -82,8 +82,9 @@ final class OCRftAppTests: XCTestCase {
             )
         )
         viewModel.document = doc
-        viewModel.editableText = "手編集したテキスト"
+        viewModel.editableText = doc.markdown
 
+        // 未編集状態では OCR 解析結果の各フォーマット原本がそのまま表示されること
         viewModel.selectFormat(.html)
         XCTAssertEqual(viewModel.selectedFormat, .html)
         XCTAssertEqual(viewModel.editableText, doc.html)
@@ -91,6 +92,35 @@ final class OCRftAppTests: XCTestCase {
         viewModel.selectFormat(.plainText)
         XCTAssertEqual(viewModel.selectedFormat, .plainText)
         XCTAssertEqual(viewModel.editableText, doc.plainText)
+
+        viewModel.selectFormat(.markdown)
+        XCTAssertEqual(viewModel.selectedFormat, .markdown)
+        XCTAssertEqual(viewModel.editableText, doc.markdown)
+
+        // Markdown で手編集後に HTML へ切り替えても編集内容が消えず HTML へ変換されること
+        let editedMarkdown = "## 修正タイトル\n\n**重要な追記**"
+        viewModel.editableText = editedMarkdown
+        viewModel.selectFormat(.html)
+        XCTAssertEqual(viewModel.selectedFormat, .html)
+        XCTAssertTrue(viewModel.editableText.contains("<h2>修正タイトル</h2>"))
+        XCTAssertTrue(viewModel.editableText.contains("<strong>重要な追記</strong>"))
+
+        // HTML 側を編集せず Markdown へ戻すと元の手編集内容が劣化なく復元されること
+        viewModel.selectFormat(.markdown)
+        XCTAssertEqual(viewModel.editableText, editedMarkdown)
+
+        // HTML 側でさらに編集して Markdown へ戻すと HTML 側の最新編集が反映されること
+        viewModel.selectFormat(.html)
+        viewModel.editableText = "<h2>HTMLで更新</h2><p>本文を更新</p>"
+        viewModel.selectFormat(.markdown)
+        XCTAssertEqual(viewModel.editableText, "## HTMLで更新\n\n本文を更新")
+
+        // Text へ切り替えても編集内容が保持され、未編集で戻せばマークアップ編集が維持されること
+        viewModel.selectFormat(.plainText)
+        XCTAssertTrue(viewModel.editableText.contains("HTMLで更新"))
+        XCTAssertTrue(viewModel.editableText.contains("本文を更新"))
+        viewModel.selectFormat(.markdown)
+        XCTAssertEqual(viewModel.editableText, "## HTMLで更新\n\n本文を更新")
     }
 
     /// クリップボードに画像がない状態で pasteFromClipboard を呼んでもクラッシュせず案内メッセージが表示されることを検証する
@@ -1377,20 +1407,22 @@ final class OCRftAppTests: XCTestCase {
         XCTAssertTrue(viewModel.copyCurrentText())
         XCTAssertEqual(pasteboard.string(forType: .string), editedMarkdown)
 
-        // Markdown → HTML 切替時はプレビューモードが維持され、HTML ソースがコピー可能であること
+        // Markdown → HTML 切替時はプレビューモードが維持され、手編集内容が HTML へ変換保持されてコピー可能であること
         viewModel.selectFormat(.html)
         XCTAssertEqual(viewModel.selectedFormat, .html)
         XCTAssertTrue(viewModel.supportsPreview)
         XCTAssertEqual(viewModel.outputViewMode, .preview)
         XCTAssertTrue(viewModel.isShowingPreview)
-        XCTAssertEqual(viewModel.editableText, doc.html)
+        XCTAssertTrue(viewModel.editableText.contains("<h2>手編集タイトル</h2>"))
+        XCTAssertTrue(viewModel.editableText.contains("<table>"))
         XCTAssertTrue(viewModel.copyCurrentText())
-        XCTAssertEqual(pasteboard.string(forType: .string), doc.html)
+        XCTAssertEqual(pasteboard.string(forType: .string), viewModel.editableText)
 
-        // HTML → Markdown 切替時もプレビューモードが維持されること
+        // HTML → Markdown 切替時もプレビューモードと手編集内容が維持されること
         viewModel.selectFormat(.markdown)
         XCTAssertEqual(viewModel.outputViewMode, .preview)
         XCTAssertTrue(viewModel.isShowingPreview)
+        XCTAssertEqual(viewModel.editableText, editedMarkdown)
 
         // Text 形式へ切り替えると自動的にソース編集表示へ戻り、プレビュー不可になること
         viewModel.selectFormat(.plainText)
@@ -1797,8 +1829,15 @@ final class OCRftAppTests: XCTestCase {
         await viewModel.flushRichTextChangesIfNeeded()
         XCTAssertEqual(viewModel.editableText, "フラッシュ済みテキスト")
 
+        // プレビュー編集中の selectFormatWithRichTextFlush で未反映変更が HTML 側へ引き継がれること
+        viewModel.richTextFlushHandler = {
+            "<h2>切替直前の編集</h2><p>消えない本文</p>"
+        }
+        await viewModel.selectFormatWithRichTextFlush(.html)
+        XCTAssertEqual(viewModel.selectedFormat, .html)
+        XCTAssertEqual(viewModel.editableText, "<h2>切替直前の編集</h2>\n<p>消えない本文</p>")
+
         // HTML モードでは .table-wrapper や contenteditable が除去されたクリーン HTML へ同期されること
-        viewModel.selectFormat(.html)
         XCTAssertNil(viewModel.lastRichTextSyncedText)
         viewModel.applyRichTextHTML(
             "<div id=\"ocrft-editor\" contenteditable=\"true\"><div class=\"table-wrapper\"><table><tr><td>修正セル</td></tr></table></div></div>"

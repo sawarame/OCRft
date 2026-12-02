@@ -1,4 +1,5 @@
 import AppKit
+import OCRftCore
 import SwiftUI
 import WebKit
 
@@ -861,13 +862,13 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         if commandOnly {
             switch chars {
             case "1":
-                viewModel.selectFormat(.markdown)
+                selectFormatFromShortcut(.markdown)
                 return true
             case "2":
-                viewModel.selectFormat(.html)
+                selectFormatFromShortcut(.html)
                 return true
             case "3":
-                viewModel.selectFormat(.plainText)
+                selectFormatFromShortcut(.plainText)
                 return true
             case "o":
                 openFileDialog()
@@ -893,5 +894,17 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         }
 
         return false
+    }
+
+    /// キーボードショートカット（⌘1〜3）から出力フォーマットを切り替える（プレビュー編集中は未反映内容をフラッシュ同期してから切替）
+    /// - Parameter format: 切り替え先の出力フォーマット
+    private func selectFormatFromShortcut(_ format: OutputFormat) {
+        if viewModel.isShowingPreview, viewModel.richTextFlushHandler != nil {
+            Task { @MainActor [weak self] in
+                await self?.viewModel.selectFormatWithRichTextFlush(format)
+            }
+            return
+        }
+        viewModel.selectFormat(format)
     }
 }

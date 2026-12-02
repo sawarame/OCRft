@@ -76,6 +76,15 @@ final class OCRDrawerViewModel {
     /// リッチテキスト編集から直近に同期したソース文字列（自己更新リロード抑止用）
     @ObservationIgnored
     private(set) var lastRichTextSyncedText: String?
+    /// 現在のセッションで手編集・リッチ編集が行われたかどうか
+    @ObservationIgnored
+    private var hasManualEdits: Bool = false
+    /// 現在のフォーマットへ遷移した直後の基準テキスト（現在フォーマット内での編集有無判定用）
+    @ObservationIgnored
+    private var lastFormatBaselineText: String?
+    /// 編集済みセッションにおけるフォーマット別の保持テキストキャッシュ（戻り時の劣化防止用）
+    @ObservationIgnored
+    private var formatDrafts: [OutputFormat: String] = [:]
 
     /// クリップボード操作サービス
     @ObservationIgnored
@@ -86,7 +95,10 @@ final class OCRDrawerViewModel {
     /// レイアウト解析エンジン
     @ObservationIgnored
     private let layoutAnalyzer: LayoutAnalyzer
-    /// リッチテキスト編集後の HTML を Markdown / クリーン HTML へ変換するコンバータ
+    /// Markdown → HTML 変換に使用するプレビュービルダー
+    @ObservationIgnored
+    private let previewHTMLBuilder: PreviewHTMLBuilder = PreviewHTMLBuilder()
+    /// リッチテキスト編集後の HTML を Markdown / クリーン HTML / プレーンテキストへ変換するコンバータ
     @ObservationIgnored
     private let richTextHTMLConverter: RichTextHTMLConverter = RichTextHTMLConverter()
     /// 直近に自動または明示解析したクリップボードの changeCount
@@ -176,6 +188,7 @@ final class OCRDrawerViewModel {
         editableText = ""
         lastRichTextSyncedText = nil
         richTextFormatState = RichTextFormatState()
+        resetManualEditTracking(baselineText: "")
         isAnalyzing = false
         isErrorStatus = false
         statusState = .defaultPrompt
@@ -297,9 +310,25 @@ final class OCRDrawerViewModel {
         }
     }
 
-    /// 出力フォーマットを切り替え、選択フォーマットの生成結果を TextEditor に再表示する（手編集は破棄）
+    /// 出力フォーマットを切り替える（編集中の内容がある場合は相互変換・保持して引き継ぎ、未編集時は OCR 生成結果をそのまま表示する）
     /// - Parameter format: 切り替え先の出力フォーマット
     func selectFormat(_ format: OutputFormat) {
+        let previousFormat = selectedFormat
+        guard format != previousFormat else { return }
+
+        // 現在のフォーマット内で手編集・リッチ編集が行われたかを判定する
+        let baseline = lastFormatBaselineText ?? document?.content(for: previousFormat) ?? ""
+        let matchesOriginalDocument = (document?.content(for: previousFormat) == editableText)
+        let editedInCurrentFormat = (editableText != baseline) && !( !hasManualEdits && matchesOriginalDocument )
+
+        if editedInCurrentFormat {
+            hasManualEdits = true
+            // 現在のフォーマットでの最新編集を正本とし、他フォーマットの古いキャッシュは破棄する
+            formatDrafts = [previousFormat: editableText]
+        }
+
+        let sourceContentForConversion = editableText
+
         selectedFormat = format
         lastRichTextSyncedText = nil
         richTextFormatState = RichTextFormatState()
@@ -307,9 +336,103 @@ final class OCRDrawerViewModel {
         if !supportsPreview {
             outputViewMode = .source
         }
-        if let document {
-            editableText = document.content(for: format)
+
+        let nextText: String
+        if !hasManualEdits {
+            if let document {
+                nextText = document.content(for: format)
+            } else {
+                nextText = sourceContentForConversion
+            }
+        } else if let cachedDraft = formatDrafts[format] {
+            // 直前のフォーマット側が未編集のまま戻った場合は、劣化させず元の編集内容をそのまま復元する
+            nextText = cachedDraft
+        } else {
+            let converted = convertContent(sourceContentForConversion, from: previousFormat, to: format)
+            formatDrafts[format] = converted
+            nextText = converted
         }
+
+        editableText = nextText
+        lastFormatBaselineText = nextText
+    }
+
+    /// プレビュー表示中の未反映リッチ編集をフラッシュ同期したうえで出力フォーマットを切り替える
+    /// - Parameter format: 切り替え先の出力フォーマット
+    func selectFormatWithRichTextFlush(_ format: OutputFormat) async {
+        guard format != selectedFormat else { return }
+        if isShowingPreview {
+            await flushRichTextChangesIfNeeded()
+        }
+        selectFormat(format)
+    }
+
+    /// 出力フォーマット間で編集済みテキストを相互変換する
+    /// - Parameter content: 変換元のテキスト
+    /// - Parameter sourceFormat: 変換元のフォーマット
+    /// - Parameter targetFormat: 変換先のフォーマット
+    /// - Returns: 変換後のテキスト
+    private func convertContent(
+        _ content: String,
+        from sourceFormat: OutputFormat,
+        to targetFormat: OutputFormat
+    ) -> String {
+        guard sourceFormat != targetFormat else { return content }
+        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return content
+        }
+
+        switch (sourceFormat, targetFormat) {
+        case (.markdown, .html):
+            let renderedHTML = previewHTMLBuilder.convertMarkdownToHTML(content)
+            return richTextHTMLConverter.cleanHTMLFragment(renderedHTML)
+
+        case (.html, .markdown):
+            return richTextHTMLConverter.convertHTMLToMarkdown(content)
+
+        case (.markdown, .plainText):
+            let renderedHTML = previewHTMLBuilder.convertMarkdownToHTML(content)
+            return richTextHTMLConverter.extractPlainText(from: renderedHTML)
+
+        case (.html, .plainText):
+            return richTextHTMLConverter.extractPlainText(from: content)
+
+        case (.plainText, .markdown):
+            return content
+
+        case (.plainText, .html):
+            return convertPlainTextToHTML(content)
+
+        default:
+            return content
+        }
+    }
+
+    /// プレーンテキストをエスケープ済みの安全な HTML 段落断片へ変換する
+    /// - Parameter plainText: 変換元のプレーンテキスト
+    /// - Returns: `<p>` と `<br>` で構成された HTML 断片
+    private func convertPlainTextToHTML(_ plainText: String) -> String {
+        let normalized = plainText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let paragraphs = normalized
+            .components(separatedBy: "\n\n")
+            .map { paragraph -> String in
+                let escapedLines = paragraph
+                    .components(separatedBy: "\n")
+                    .map { LayoutAnalyzer.escapeHTML($0) }
+                    .joined(separator: "<br>")
+                return "<p>\(escapedLines)</p>"
+            }
+        return paragraphs.joined(separator: "\n")
+    }
+
+    /// 手編集追跡状態およびフォーマット別ドラフトキャッシュをリセットする
+    /// - Parameter baselineText: リセット後の基準テキスト
+    private func resetManualEditTracking(baselineText: String) {
+        hasManualEdits = false
+        formatDrafts = [:]
+        lastFormatBaselineText = baselineText
     }
 
     /// 出力テキストエリアの表示モード（ソース / プレビュー）を切り替える
@@ -339,6 +462,9 @@ final class OCRDrawerViewModel {
         lastRichTextSyncedText = converted
         if editableText != converted {
             editableText = converted
+            hasManualEdits = true
+            formatDrafts = [targetFormat: converted]
+            lastFormatBaselineText = converted
         }
     }
 
@@ -412,6 +538,7 @@ final class OCRDrawerViewModel {
         self.editableText = ""
         self.lastRichTextSyncedText = nil
         self.richTextFormatState = RichTextFormatState()
+        self.resetManualEditTracking(baselineText: "")
         self.isAnalyzing = true
         self.isErrorStatus = false
         self.statusState = .analyzing
@@ -460,6 +587,7 @@ final class OCRDrawerViewModel {
 
         if structured.blocks.isEmpty {
             self.editableText = ""
+            self.resetManualEditTracking(baselineText: "")
             self.statusState = .noTextDetected
             self.isErrorStatus = false
             return
@@ -472,7 +600,9 @@ final class OCRDrawerViewModel {
 
         self.lastRichTextSyncedText = nil
         self.richTextFormatState = RichTextFormatState()
-        self.editableText = structured.content(for: selectedFormat)
+        let initialText = structured.content(for: selectedFormat)
+        self.editableText = initialText
+        self.resetManualEditTracking(baselineText: initialText)
         self.statusState = .summary(structured.metadata)
         self.isErrorStatus = false
     }
