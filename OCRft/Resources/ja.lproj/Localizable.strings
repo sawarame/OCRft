@@ -22,13 +22,34 @@
 "drawer.help.close" = "閉じる (Esc)";
 "drawer.format.label" = "出力フォーマット";
 "drawer.view_mode.label" = "表示モード";
-"drawer.view_mode.source" = "編集";
+"drawer.view_mode.source" = "ソース";
 "drawer.view_mode.preview" = "プレビュー";
 "drawer.view_mode.source.help" = "ソーステキストを編集";
-"drawer.view_mode.preview.help" = "レンダリング結果をプレビュー";
+"drawer.view_mode.preview.help" = "プレビューを表示してリッチテキスト編集";
 "drawer.preview.empty" = "プレビューするテキストがありません";
 "drawer.copy_and_close.button" = "コピーして閉じる (⏎)";
 "drawer.copy_and_close.help" = "クリップボードにコピーしてパネルを閉じる (⏎ / ⌘⏎)";
+
+/* リッチテキスト編集ツールバー・リンクポップオーバー */
+"rich_text.toolbar.heading" = "テキストスタイル";
+"rich_text.toolbar.bold" = "太字 (⌘B)";
+"rich_text.toolbar.italic" = "斜体 (⌘I)";
+"rich_text.toolbar.strikethrough" = "取り消し線 (⇧⌘X)";
+"rich_text.toolbar.inline_code" = "インラインコード (⌘E)";
+"rich_text.toolbar.unordered_list" = "箇条書きリスト";
+"rich_text.toolbar.ordered_list" = "番号付きリスト";
+"rich_text.toolbar.blockquote" = "引用";
+"rich_text.toolbar.link" = "リンクを挿入・編集";
+"rich_text.block.paragraph" = "本文";
+"rich_text.block.heading1" = "見出し 1";
+"rich_text.block.heading2" = "見出し 2";
+"rich_text.block.heading3" = "見出し 3";
+"rich_text.link.title" = "リンク URL";
+"rich_text.link.placeholder" = "https://example.com";
+"rich_text.link.apply" = "適用";
+"rich_text.link.remove" = "解除";
+"rich_text.link.cancel" = "キャンセル";
+"rich_text.link.invalid_url" = "安全な URL（http / https / mailto / 相対パス等）を入力してください";
 
 "preview.analyzing" = "解析中...";
 "preview.drop_prompt.title" = "画像をここにドロップ";

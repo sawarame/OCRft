@@ -58,6 +58,8 @@ final class OCRDrawerViewModel {
     var document: StructuredDocument?
     /// コードプレビュー領域で表示・編集中のテキスト
     var editableText: String = ""
+    /// プレビュー側のリッチテキストエディタにおける現在の書式状態
+    var richTextFormatState: RichTextFormatState = RichTextFormatState()
     /// OCR 解析を実行中かどうか
     var isAnalyzing: Bool = false
     /// 内部保持中のステータス状態
@@ -68,6 +70,13 @@ final class OCRDrawerViewModel {
     /// 多言語表示および OCR 優先言語を管理する言語マネージャ
     let languageManager: AppLanguageManager
 
+    /// リッチテキスト編集の未反映変更をフラッシュ同期するためのハンドラ
+    @ObservationIgnored
+    var richTextFlushHandler: (() async -> String?)?
+    /// リッチテキスト編集から直近に同期したソース文字列（自己更新リロード抑止用）
+    @ObservationIgnored
+    private(set) var lastRichTextSyncedText: String?
+
     /// クリップボード操作サービス
     @ObservationIgnored
     private let clipboardService: ClipboardService
@@ -77,6 +86,9 @@ final class OCRDrawerViewModel {
     /// レイアウト解析エンジン
     @ObservationIgnored
     private let layoutAnalyzer: LayoutAnalyzer
+    /// リッチテキスト編集後の HTML を Markdown / クリーン HTML へ変換するコンバータ
+    @ObservationIgnored
+    private let richTextHTMLConverter: RichTextHTMLConverter = RichTextHTMLConverter()
     /// 直近に自動または明示解析したクリップボードの changeCount
     @ObservationIgnored
     private var lastAnalyzedChangeCount: Int?
@@ -134,6 +146,18 @@ final class OCRDrawerViewModel {
         supportsPreview && outputViewMode == .preview
     }
 
+    /// プレビュー側のリッチテキストエディタにフォーカスがあり編集中かどうかを返す
+    /// - Returns: プレビュー表示中かつリッチテキストエディタがフォーカス中であれば true
+    var isRichTextEditorFocused: Bool {
+        isShowingPreview && richTextFormatState.isFocused
+    }
+
+    /// リッチテキスト書式ツールバーを表示すべきかどうかを返す（プレビュー表示中かつ非空テキスト時のみ表示）
+    /// - Returns: ツールバーを表示すべき場合は true
+    var shouldShowRichTextToolbar: Bool {
+        isShowingPreview && canCopy
+    }
+
     /// クリア対象の画像・解析結果・テキストが存在するかどうかを返す
     /// - Returns: 画像、解析結果、編集テキスト、または解析中状態のいずかがあれば true
     var hasClearableContent: Bool {
@@ -150,6 +174,8 @@ final class OCRDrawerViewModel {
         recognizedBlocks = []
         document = nil
         editableText = ""
+        lastRichTextSyncedText = nil
+        richTextFormatState = RichTextFormatState()
         isAnalyzing = false
         isErrorStatus = false
         statusState = .defaultPrompt
@@ -275,6 +301,8 @@ final class OCRDrawerViewModel {
     /// - Parameter format: 切り替え先の出力フォーマット
     func selectFormat(_ format: OutputFormat) {
         selectedFormat = format
+        lastRichTextSyncedText = nil
+        richTextFormatState = RichTextFormatState()
         // Text 形式はプレビュー非対応のため、自動的にソース編集表示へ戻す（Markdown ⇔ HTML 切替時は維持）
         if !supportsPreview {
             outputViewMode = .source
@@ -284,15 +312,51 @@ final class OCRDrawerViewModel {
         }
     }
 
-    /// 出力テキストエリアの表示モード（編集 / プレビュー）を切り替える
+    /// 出力テキストエリアの表示モード（ソース / プレビュー）を切り替える
     /// - Parameter mode: 切り替え先の表示モード
     func selectOutputViewMode(_ mode: OutputViewMode) {
         // プレビュー非対応フォーマット時は常にソース編集表示を維持する
         guard supportsPreview else {
             outputViewMode = .source
+            lastRichTextSyncedText = nil
+            richTextFormatState = RichTextFormatState()
             return
         }
+        if mode == .source {
+            lastRichTextSyncedText = nil
+            richTextFormatState = RichTextFormatState()
+        }
         outputViewMode = mode
+    }
+
+    /// プレビュー側のリッチテキスト編集結果（HTML 断片）を選択中フォーマットへ変換し、`editableText` へ同期する
+    /// - Parameter bodyHTML: リッチテキストエディタから受け取った HTML 断片文字列
+    /// - Parameter format: 変換先の出力フォーマット（省略時は現在選択中のフォーマット）
+    func applyRichTextHTML(_ bodyHTML: String, for format: OutputFormat? = nil) {
+        let targetFormat = format ?? selectedFormat
+        guard targetFormat == selectedFormat, supportsPreview else { return }
+        let converted = richTextHTMLConverter.convertRichTextHTML(bodyHTML, to: targetFormat)
+        lastRichTextSyncedText = converted
+        if editableText != converted {
+            editableText = converted
+        }
+    }
+
+    /// リッチテキストエディタのカーソル・選択位置における書式状態を更新する
+    /// - Parameter state: 新しい書式状態
+    func updateRichTextFormatState(_ state: RichTextFormatState) {
+        if richTextFormatState != state {
+            richTextFormatState = state
+        }
+    }
+
+    /// プレビュー表示中に未反映のリッチテキスト変更がある場合、即時フラッシュして `editableText` へ同期する
+    func flushRichTextChangesIfNeeded() async {
+        guard isShowingPreview, let handler = richTextFlushHandler else { return }
+        let currentFormat = selectedFormat
+        if let latestHTML = await handler() {
+            applyRichTextHTML(latestHTML, for: currentFormat)
+        }
     }
 
     /// 現在の編集済みテキストをクリップボードへコピーする
@@ -346,6 +410,8 @@ final class OCRDrawerViewModel {
         self.recognizedBlocks = []
         self.document = nil
         self.editableText = ""
+        self.lastRichTextSyncedText = nil
+        self.richTextFormatState = RichTextFormatState()
         self.isAnalyzing = true
         self.isErrorStatus = false
         self.statusState = .analyzing
@@ -404,6 +470,8 @@ final class OCRDrawerViewModel {
             self.selectedFormat = .markdown
         }
 
+        self.lastRichTextSyncedText = nil
+        self.richTextFormatState = RichTextFormatState()
         self.editableText = structured.content(for: selectedFormat)
         self.statusState = .summary(structured.metadata)
         self.isErrorStatus = false

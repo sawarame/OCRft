@@ -1768,6 +1768,335 @@ final class OCRftAppTests: XCTestCase {
         XCTAssertFalse(controller.hasActiveResignActiveObserver)
     }
 
+    /// リッチテキスト編集からの ViewModel 同期（Markdown 逆変換・HTML クリーンアップ・フラッシュ同期・ツールバー表示条件）を検証する
+    func testRichTextViewModelSyncFlushAndToolbarVisibility() async {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+
+        // 空テキスト時はプレビュー表示中でも書式ツールバーを表示しないこと
+        viewModel.selectOutputViewMode(.preview)
+        XCTAssertTrue(viewModel.isShowingPreview)
+        XCTAssertFalse(viewModel.shouldShowRichTextToolbar)
+
+        // Markdown モードでリッチ編集 HTML を反映すると Markdown へ逆変換されコピー対象へ反映されること
+        viewModel.editableText = "初期テキスト"
+        XCTAssertTrue(viewModel.shouldShowRichTextToolbar)
+
+        viewModel.applyRichTextHTML("<h2>修正見出し</h2><p><strong>太字</strong>と<a href=\"https://example.com\">リンク</a></p>")
+        XCTAssertEqual(viewModel.editableText, "## 修正見出し\n\n**太字**と[リンク](https://example.com)")
+        XCTAssertEqual(viewModel.lastRichTextSyncedText, viewModel.editableText)
+        XCTAssertTrue(viewModel.copyCurrentText())
+        XCTAssertEqual(pasteboard.string(forType: .string), "## 修正見出し\n\n**太字**と[リンク](https://example.com)")
+
+        // フラッシュハンドラ登録時に flushRichTextChangesIfNeeded が最新 DOM を同期すること
+        viewModel.richTextFlushHandler = {
+            "<p>フラッシュ済みテキスト</p>"
+        }
+        await viewModel.flushRichTextChangesIfNeeded()
+        XCTAssertEqual(viewModel.editableText, "フラッシュ済みテキスト")
+
+        // HTML モードでは .table-wrapper や contenteditable が除去されたクリーン HTML へ同期されること
+        viewModel.selectFormat(.html)
+        XCTAssertNil(viewModel.lastRichTextSyncedText)
+        viewModel.applyRichTextHTML(
+            "<div id=\"ocrft-editor\" contenteditable=\"true\"><div class=\"table-wrapper\"><table><tr><td>修正セル</td></tr></table></div></div>"
+        )
+        XCTAssertEqual(viewModel.editableText, "<table><tr><td>修正セル</td></tr></table>")
+
+        // ソースモードへ戻すと自己更新トークンと書式状態がリセットされること
+        viewModel.updateRichTextFormatState(RichTextFormatState(isBold: true, isFocused: true))
+        XCTAssertTrue(viewModel.isRichTextEditorFocused)
+        viewModel.selectOutputViewMode(.source)
+        XCTAssertNil(viewModel.lastRichTextSyncedText)
+        XCTAssertFalse(viewModel.isRichTextEditorFocused)
+        XCTAssertEqual(viewModel.richTextFormatState, RichTextFormatState())
+    }
+
+    /// RenderedPreviewView の隔離ワールド（WKContentWorld.defaultClient）編集ブリッジ・セキュリティ維持・自己更新リロード抑止を検証する
+    func testRenderedPreviewViewRichTextBridgeSecurityAndEditing() throws {
+        let coordinator = RenderedPreviewView.Coordinator()
+        let webView = RenderedPreviewView.makeConfiguredWebView(
+            navigationDelegate: coordinator,
+            uiDelegate: coordinator,
+            scriptMessageHandler: coordinator
+        )
+
+        // 編集ブリッジを有効化してもページ側の JavaScript 実行は無効のままであること
+        XCTAssertFalse(webView.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+
+        // 編集可能ドキュメントをロードし、隔離ワールドでブリッジが初期化されることを検証する
+        let loadExpectation = expectation(description: "編集可能プレビュー HTML のロード完了")
+        var loadFailure: String?
+        coordinator.onNavigationFinished = {
+            loadExpectation.fulfill()
+        }
+        coordinator.onNavigationFailed = { reason in
+            loadFailure = reason
+            loadExpectation.fulfill()
+        }
+
+        let initialMarkdown = "## 初期タイトル\n\n通常の本文"
+        let editableHTML = PreviewHTMLBuilder().buildDocument(
+            content: initialMarkdown,
+            format: .markdown,
+            editable: true
+        )
+        coordinator.loadIfNeeded(
+            editableHTML,
+            sourceText: initialMarkdown,
+            reloadExcludedSourceText: nil,
+            into: webView
+        )
+        wait(for: [loadExpectation], timeout: 5.0)
+        XCTAssertNil(loadFailure)
+
+        // HTML フォーマットに危険な <script> や onclick を含めてもサニタイズかつページ側 JS 無効で実行されないこと
+        let xssCheckExpectation = expectation(description: "ページ側スクリプトが実行されていないことを検証")
+        var pageScriptExecuted = true
+        webView.evaluateJavaScript(
+            "Boolean(window.__ocrftXSSExecuted);",
+            in: nil,
+            in: .defaultClient
+        ) { result in
+            if case .success(let value) = result, let flag = value as? Bool {
+                pageScriptExecuted = flag
+            }
+            xssCheckExpectation.fulfill()
+        }
+        wait(for: [xssCheckExpectation], timeout: 5.0)
+        XCTAssertFalse(pageScriptExecuted)
+
+        // 隔離ワールド（.defaultClient）経由で flushContent が動作し、エディタ本文 HTML を取得できること
+        let flushExpectation = expectation(description: "defaultClient の flushContent 実行")
+        var flushedHTML: String?
+        webView.evaluateJavaScript(
+            "window.__ocrftEditor ? window.__ocrftEditor.flushContent() : null;",
+            in: nil,
+            in: .defaultClient
+        ) { result in
+            if case .success(let value) = result {
+                flushedHTML = value as? String
+            }
+            flushExpectation.fulfill()
+        }
+        wait(for: [flushExpectation], timeout: 5.0)
+        let unwrappedHTML = try XCTUnwrap(flushedHTML)
+        XCTAssertTrue(unwrappedHTML.contains("<h2>初期タイトル</h2>"))
+        XCTAssertTrue(unwrappedHTML.contains("<p>通常の本文</p>"))
+
+        // 編集コマンド（リンク適用）を defaultClient 経由で実行すると HTML が更新されること
+        let commandExpectation = expectation(description: "defaultClient のリンク適用コマンド実行")
+        var updatedHTML: String?
+        webView.evaluateJavaScript(
+            "window.__ocrftEditor.applyCommand({ type: 'applyLink', url: 'https://example.com' });",
+            in: nil,
+            in: .defaultClient
+        ) { result in
+            if case .success(let value) = result {
+                updatedHTML = value as? String
+            }
+            commandExpectation.fulfill()
+        }
+        wait(for: [commandExpectation], timeout: 5.0)
+        let htmlAfterLink = try XCTUnwrap(updatedHTML)
+        XCTAssertTrue(htmlAfterLink.contains("https://example.com"))
+
+        // 自己更新トークン一致時は WKWebView の再ロードが発生しないこと
+        let selfUpdatedSource = "## 初期タイトル\n\n通常の本文 [https://example.com](https://example.com)"
+        let selfUpdatedHTML = PreviewHTMLBuilder().buildDocument(
+            content: selfUpdatedSource,
+            format: .markdown,
+            editable: true
+        )
+        var unexpectedReloadCount = 0
+        coordinator.onNavigationFinished = {
+            unexpectedReloadCount += 1
+        }
+        coordinator.loadIfNeeded(
+            selfUpdatedHTML,
+            sourceText: selfUpdatedSource,
+            reloadExcludedSourceText: selfUpdatedSource,
+            into: webView
+        )
+        XCTAssertEqual(coordinator.lastLoadedHTML, selfUpdatedHTML)
+        XCTAssertEqual(unexpectedReloadCount, 0)
+    }
+
+    /// リッチテキスト編集中のキー入力制御（Return 改行・Cmd+Enter 同期コピー・Cmd+V 振り分け）とポップオーバー時の自動クローズ抑止を検証する
+    func testPanelWindowControllerRichTextKeyboardAndPopoverAutoClose() throws {
+        // 1. ポップオーバー表示中はフォーカス喪失で自動クローズしないこと
+        XCTAssertFalse(
+            PanelAutoClosePolicy.shouldAutoCloseOnFocusLoss(
+                isPanelVisible: true,
+                isPresentingFilePanel: false,
+                hasAttachedSheet: false,
+                isShowingStatusContextMenu: false,
+                isClickingStatusItem: false,
+                hasVisiblePopover: true
+            )
+        )
+
+        // 2. WKWebView およびその子孫ビューがファーストレスポンダの場合に編集中と判定されること
+        let webView = RenderedPreviewView.makeConfiguredWebView()
+        let nestedChild = NSView()
+        webView.addSubview(nestedChild)
+        XCTAssertTrue(
+            PanelWindowController.isEditingResponder(
+                webView,
+                isShowingRichTextPreview: true,
+                isRichTextEditorFocused: false
+            )
+        )
+        XCTAssertTrue(
+            PanelWindowController.isEditingResponder(
+                nestedChild,
+                isShowingRichTextPreview: true,
+                isRichTextEditorFocused: false
+            )
+        )
+        XCTAssertFalse(
+            PanelWindowController.isEditingResponder(
+                webView,
+                isShowingRichTextPreview: false,
+                isRichTextEditorFocused: false
+            )
+        )
+
+        // 3. パネル上でのキーハンドリング検証（Return / Cmd+Enter / Cmd+V）
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let viewModel = OCRDrawerViewModel(clipboardService: ClipboardService(pasteboard: pasteboard))
+        viewModel.editableText = "初期ソース"
+        viewModel.selectOutputViewMode(.preview)
+        viewModel.updateRichTextFormatState(RichTextFormatState(isFocused: true))
+
+        let controller = PanelWindowController(viewModel: viewModel)
+        defer {
+            controller.hidePanel()
+            controller.cleanup()
+        }
+        controller.showPanel()
+        let panel = try XCTUnwrap(controller.drawerPanel)
+        panel.layoutIfNeeded()
+        // SwiftUI DrawerView の初回 onAppear 完了後にテスト用ハンドラを検証する
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        // リッチ編集中の Return 単体はイベントを消費せず、パネルも閉じないこと
+        let returnConsumed = controller.handleKeyDown(
+            windowNumber: panel.windowNumber,
+            keyCode: 36,
+            modifierFlags: [],
+            charactersIgnoringModifiers: "\r"
+        )
+        XCTAssertFalse(returnConsumed)
+        XCTAssertTrue(controller.isPanelVisible)
+
+        // リッチ編集中のテキストのみの Cmd+V は WebView のペースト処理へ通すこと（false）
+        pasteboard.clearContents()
+        pasteboard.setString("貼り付けテキスト", forType: .string)
+        let textPasteConsumed = controller.handleKeyDown(
+            windowNumber: panel.windowNumber,
+            keyCode: 9,
+            modifierFlags: [.command],
+            charactersIgnoringModifiers: "v"
+        )
+        XCTAssertFalse(textPasteConsumed)
+
+        // リッチ編集中でもクリップボードに画像がある場合の Cmd+V は OCR 再解析として消費すること（true）
+        let pngData = try makeMinimalPNGData()
+        pasteboard.clearContents()
+        pasteboard.setData(pngData, forType: .png)
+        let imagePasteConsumed = controller.handleKeyDown(
+            windowNumber: panel.windowNumber,
+            keyCode: 9,
+            modifierFlags: [.command],
+            charactersIgnoringModifiers: "v"
+        )
+        XCTAssertTrue(imagePasteConsumed)
+
+        // Cmd+Enter は未反映のリッチ編集をフラッシュ同期してからコピー＆クローズすること
+        viewModel.clearCurrentImage()
+        viewModel.editableText = "旧テキスト"
+        viewModel.selectOutputViewMode(.preview)
+        viewModel.updateRichTextFormatState(RichTextFormatState(isFocused: true))
+        let flushExpectation = expectation(description: "Cmd+Enter 時にフラッシュハンドラが実行される")
+        viewModel.richTextFlushHandler = {
+            flushExpectation.fulfill()
+            return "<p><strong>同期済みテキスト</strong></p>"
+        }
+
+        let cmdEnterConsumed = controller.handleKeyDown(
+            windowNumber: panel.windowNumber,
+            keyCode: 36,
+            modifierFlags: [.command],
+            charactersIgnoringModifiers: "\r"
+        )
+        XCTAssertTrue(cmdEnterConsumed)
+        wait(for: [flushExpectation], timeout: 3.0)
+
+        // Task 内のコピー＆クローズ完了を待機して検証する
+        let closeExpectation = expectation(description: "同期後にコピーされパネルが閉じる")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            closeExpectation.fulfill()
+        }
+        wait(for: [closeExpectation], timeout: 2.0)
+        XCTAssertEqual(pasteboard.string(forType: .string), "**同期済みテキスト**")
+        XCTAssertFalse(controller.isPanelVisible)
+    }
+
+    /// 5 言語すべての Localizable.strings にリッチテキスト編集用キーと更新済みモードラベルが存在することを検証する
+    func testRichTextLocalizationKeysExistInAllSupportedLanguages() throws {
+        let requiredKeys = [
+            "drawer.view_mode.source",
+            "drawer.view_mode.preview",
+            "drawer.view_mode.preview.help",
+            "rich_text.toolbar.heading",
+            "rich_text.toolbar.bold",
+            "rich_text.toolbar.italic",
+            "rich_text.toolbar.strikethrough",
+            "rich_text.toolbar.inline_code",
+            "rich_text.toolbar.unordered_list",
+            "rich_text.toolbar.ordered_list",
+            "rich_text.toolbar.blockquote",
+            "rich_text.toolbar.link",
+            "rich_text.block.paragraph",
+            "rich_text.block.heading1",
+            "rich_text.block.heading2",
+            "rich_text.block.heading3",
+            "rich_text.link.title",
+            "rich_text.link.placeholder",
+            "rich_text.link.apply",
+            "rich_text.link.remove",
+            "rich_text.link.cancel",
+            "rich_text.link.invalid_url"
+        ]
+
+        let selections: [AppLanguageSelection] = [
+            .ja,
+            .en,
+            .ko,
+            .zhHans,
+            .zhHant
+        ]
+
+        for selection in selections {
+            let (manager, cleanup) = try makeIsolatedLanguageManager(selection: selection)
+            defer { cleanup() }
+            for key in requiredKeys {
+                let localized = manager.localizedString(key)
+                XCTAssertNotEqual(
+                    localized,
+                    key,
+                    "言語 \(selection.rawValue) にキー \(key) のローカライズ文言が不足しています"
+                )
+                XCTAssertFalse(localized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
     /// テスト間で UserDefaults が干渉しない独立した AppLanguageManager を生成するヘルパー
     /// - Parameter selection: 初期設定する言語オプション
     /// - Parameter preferredLanguages: `system` 選択時に使用する優先言語配列

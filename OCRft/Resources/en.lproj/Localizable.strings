@@ -22,13 +22,34 @@
 "drawer.help.close" = "Close (Esc)";
 "drawer.format.label" = "Output Format";
 "drawer.view_mode.label" = "View Mode";
-"drawer.view_mode.source" = "Edit";
+"drawer.view_mode.source" = "Source";
 "drawer.view_mode.preview" = "Preview";
 "drawer.view_mode.source.help" = "Edit source text";
-"drawer.view_mode.preview.help" = "Preview rendered output";
+"drawer.view_mode.preview.help" = "Preview and edit as rich text";
 "drawer.preview.empty" = "Nothing to preview";
 "drawer.copy_and_close.button" = "Copy & Close (⏎)";
 "drawer.copy_and_close.help" = "Copy to clipboard and close panel (⏎ / ⌘⏎)";
+
+/* リッチテキスト編集ツールバー・リンクポップオーバー */
+"rich_text.toolbar.heading" = "Text Style";
+"rich_text.toolbar.bold" = "Bold (⌘B)";
+"rich_text.toolbar.italic" = "Italic (⌘I)";
+"rich_text.toolbar.strikethrough" = "Strikethrough (⇧⌘X)";
+"rich_text.toolbar.inline_code" = "Inline Code (⌘E)";
+"rich_text.toolbar.unordered_list" = "Bulleted List";
+"rich_text.toolbar.ordered_list" = "Numbered List";
+"rich_text.toolbar.blockquote" = "Blockquote";
+"rich_text.toolbar.link" = "Insert or Edit Link";
+"rich_text.block.paragraph" = "Body";
+"rich_text.block.heading1" = "Heading 1";
+"rich_text.block.heading2" = "Heading 2";
+"rich_text.block.heading3" = "Heading 3";
+"rich_text.link.title" = "Link URL";
+"rich_text.link.placeholder" = "https://example.com";
+"rich_text.link.apply" = "Apply";
+"rich_text.link.remove" = "Remove";
+"rich_text.link.cancel" = "Cancel";
+"rich_text.link.invalid_url" = "Enter a safe URL (http, https, mailto, or relative path)";
 
 "preview.analyzing" = "Analyzing...";
 "preview.drop_prompt.title" = "Drop an Image Here";

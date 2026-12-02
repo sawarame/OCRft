@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 /// キー入力を受け取れるフローティングドロワー用のカスタム NSPanel サブクラス
 final class FloatingDrawerPanel: NSPanel {
@@ -23,16 +24,18 @@ enum PanelAutoClosePolicy {
     /// - Parameter hasAttachedSheet: ポップアップにモーダルシートがアタッチされているかどうか
     /// - Parameter isShowingStatusContextMenu: ステータスバーアイコンの右クリックメニューを表示中かどうか
     /// - Parameter isClickingStatusItem: ステータスバーアイコン上でマウスボタンが押下中かどうか
+    /// - Parameter hasVisiblePopover: ポップアップ階層内にリンク入力ポップオーバー等の可視子ウィンドウが表示中かどうか
     /// - Returns: 自動クローズすべき場合は true
     static func shouldAutoCloseOnFocusLoss(
         isPanelVisible: Bool,
         isPresentingFilePanel: Bool,
         hasAttachedSheet: Bool,
         isShowingStatusContextMenu: Bool,
-        isClickingStatusItem: Bool
+        isClickingStatusItem: Bool,
+        hasVisiblePopover: Bool = false
     ) -> Bool {
         guard isPanelVisible else { return false }
-        if isPresentingFilePanel || hasAttachedSheet || isShowingStatusContextMenu || isClickingStatusItem {
+        if isPresentingFilePanel || hasAttachedSheet || isShowingStatusContextMenu || isClickingStatusItem || hasVisiblePopover {
             return false
         }
         return true
@@ -542,8 +545,19 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         panel?.orderOut(nil)
     }
 
-    /// 現在の出力テキストをクリップボードへコピーし、成功時にパネルを閉じる
+    /// 現在の出力テキストをクリップボードへコピーし、成功時にパネルを閉じる（プレビュー表示中は未反映のリッチ編集をフラッシュ同期する）
     func copyAndClosePanel() {
+        if viewModel.isShowingPreview, viewModel.richTextFlushHandler != nil {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.viewModel.flushRichTextChangesIfNeeded()
+                if self.viewModel.copyCurrentText() {
+                    self.hidePanel()
+                }
+            }
+            return
+        }
+
         if viewModel.copyCurrentText() {
             hidePanel()
         }
@@ -573,31 +587,43 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         }
         let cursorLocation = NSEvent.mouseLocation
         let isClickingStatusItem = (NSEvent.pressedMouseButtons != 0) && isPointInsideStatusItemButton(cursorLocation)
-        handleFocusLoss(isClickingStatusItem: isClickingStatusItem, cursorLocation: cursorLocation)
+        handleFocusLoss(
+            isClickingStatusItem: isClickingStatusItem,
+            cursorLocation: cursorLocation,
+            hasVisiblePopoverOverride: hasVisiblePopoverChildWindow
+        )
     }
 
     /// アプリ全体が非アクティブになった際（⌘Tab 等の他アプリ切替）に、例外条件に該当しなければ自動クローズする
     func handleApplicationDidResignActive() {
         let cursorLocation = NSEvent.mouseLocation
         let isClickingStatusItem = (NSEvent.pressedMouseButtons != 0) && isPointInsideStatusItemButton(cursorLocation)
-        handleFocusLoss(isClickingStatusItem: isClickingStatusItem, cursorLocation: cursorLocation)
+        handleFocusLoss(
+            isClickingStatusItem: isClickingStatusItem,
+            cursorLocation: cursorLocation,
+            hasVisiblePopoverOverride: false
+        )
     }
 
     /// フォーカス喪失イベントを評価し、自動クローズ条件を満たす場合にパネルを閉じる
     /// - Parameter isClickingStatusItem: ステータスバーアイコン上でマウスボタンが押下中かどうか
     /// - Parameter cursorLocation: フォーカス喪失時点のスクリーン座標カーソル位置
     /// - Parameter isCursorOnStatusItemOverride: テスト用にステータスバーアイコン上判定を明示指定する場合の値
+    /// - Parameter hasVisiblePopoverOverride: テストまたは呼び出し元から可視ポップオーバーの有無を明示指定する場合の値
     func handleFocusLoss(
         isClickingStatusItem: Bool = false,
         cursorLocation: NSPoint? = nil,
-        isCursorOnStatusItemOverride: Bool? = nil
+        isCursorOnStatusItemOverride: Bool? = nil,
+        hasVisiblePopoverOverride: Bool? = nil
     ) {
+        let hasVisiblePopover = hasVisiblePopoverOverride ?? hasVisiblePopoverChildWindow
         let shouldClose = PanelAutoClosePolicy.shouldAutoCloseOnFocusLoss(
             isPanelVisible: isPanelVisible,
             isPresentingFilePanel: isPresentingFilePanel,
             hasAttachedSheet: panel?.attachedSheet != nil,
             isShowingStatusContextMenu: isShowingStatusContextMenu,
-            isClickingStatusItem: isClickingStatusItem
+            isClickingStatusItem: isClickingStatusItem,
+            hasVisiblePopover: hasVisiblePopover
         )
         guard shouldClose else { return }
 
@@ -605,6 +631,21 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
             ?? cursorLocation.map { isPointInsideStatusItemButton($0) }
             ?? false
         autoClosePanel(isCursorOnStatusItem: isCursorOnStatusItem)
+    }
+
+    /// パネル階層内にリンク入力ポップオーバー等の可視子ウィンドウが存在するかどうかを返す
+    /// - Returns: 可視子ウィンドウまたはパネル階層内の別キーウィンドウが存在すれば true
+    private var hasVisiblePopoverChildWindow: Bool {
+        guard let panel else { return false }
+        if panel.childWindows?.contains(where: { $0.isVisible }) == true {
+            return true
+        }
+        if let keyWindow = NSApp.keyWindow,
+           keyWindow !== panel,
+           isWindowInsidePanelHierarchy(keyWindow) {
+            return true
+        }
+        return false
     }
 
     /// 他アプリ・デスクトップ上でのグローバルマウスダウンイベントを評価し、パネル外クリックであれば自動クローズする
@@ -742,13 +783,42 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         panel.setFrame(NSRect(origin: NSPoint(x: originX, y: originY), size: size), display: true)
     }
 
+    /// 現在のファーストレスポンダがテキスト編集状態（TextEditor またはプレビュー内 WKWebView リッチ編集）かを判定する
+    /// - Parameter responder: 判定対象のファーストレスポンダ
+    /// - Parameter isShowingRichTextPreview: プレビューモードを表示中かどうか
+    /// - Parameter isRichTextEditorFocused: リッチテキストエディタがフォーカス中と通知されているかどうか
+    /// - Returns: テキスト編集中であれば true
+    static func isEditingResponder(
+        _ responder: NSResponder?,
+        isShowingRichTextPreview: Bool,
+        isRichTextEditorFocused: Bool
+    ) -> Bool {
+        if responder is NSTextView {
+            return true
+        }
+        guard isShowingRichTextPreview else {
+            return false
+        }
+        if isRichTextEditorFocused {
+            return true
+        }
+        var currentView = responder as? NSView
+        while let view = currentView {
+            if view is WKWebView {
+                return true
+            }
+            currentView = view.superview
+        }
+        return false
+    }
+
     /// パネル表示中のキーボードイベントを要件どおりにハンドリングする
     /// - Parameter windowNumber: イベント発生元のウィンドウ番号
     /// - Parameter keyCode: 押下されたキーコード
     /// - Parameter modifierFlags: 押下された修飾キーフラグ
     /// - Parameter charactersIgnoringModifiers: 修飾キーを除いた文字
     /// - Returns: イベントを消費する場合は true、通常処理へ流す場合は false
-    private func handleKeyDown(
+    func handleKeyDown(
         windowNumber: Int,
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
@@ -768,15 +838,19 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         }
 
         let isReturnKey = (keyCode == 36 || keyCode == 76)
-        let isEditingText = panel.firstResponder is NSTextView
+        let isEditingText = Self.isEditingResponder(
+            panel.firstResponder,
+            isShowingRichTextPreview: viewModel.isShowingPreview,
+            isRichTextEditorFocused: viewModel.isRichTextEditorFocused
+        )
 
-        // Cmd + Enter: テキスト編集中でもコピー＆閉じる
+        // Cmd + Enter: テキスト編集中・リッチ編集中でも同期してコピー＆閉じる
         if isReturnKey && flags.contains(.command) {
             copyAndClosePanel()
             return true
         }
 
-        // Return 単体: テキスト編集中以外のみコピー＆閉じる
+        // Return 単体: テキスト編集中・リッチ編集中以外のみコピー＆閉じる
         if isReturnKey && flags.intersection([.command, .option, .control, .shift]).isEmpty && !isEditingText {
             copyAndClosePanel()
             return true
