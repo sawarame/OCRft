@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OCRft — 準備中 / Coming Soon</title>
+  <meta name="description" content="macOS 向け完全オフライン OCR ユーティリティアプリ「OCRft」の公式ページ（準備中）。">
+  <style>
+    /* ライト・ダークモード共通のカラー変数定義 */
+    :root {
+      --bg: #ffffff;
+      --surface: #f6f8fa;
+      --border: #d8dee4;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #0969da;
+      --badge-bg: rgba(9, 105, 218, 0.1);
+      --badge-text: #0969da;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #9198a1;
+        --accent: #58a6ff;
+        --badge-bg: rgba(88, 166, 255, 0.14);
+        --badge-text: #58a6ff;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 560px;
+      padding: 40px 32px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      text-align: center;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background-color: var(--badge-bg);
+      color: var(--badge-text);
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: 2rem;
+      line-height: 1.25;
+    }
+
+    p {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 0.96rem;
+    }
+
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 28px;
+    }
+
+    .button {
+      display: inline-block;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background-color: var(--bg);
+      color: var(--text);
+      font-size: 0.92rem;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .button:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .button.primary {
+      background-color: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .button.primary:hover {
+      opacity: 0.92;
+      color: #ffffff;
+    }
+
+    .copyright {
+      margin-top: 28px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">準備中 / Coming Soon</span>
+    <h1>OCRft</h1>
+    <p>
+      macOS 向け完全オフライン OCR ユーティリティアプリ「OCRft」の公式ページは現在準備中です。
+    </p>
+    <p lang="en">
+      The official page for OCRft — a fully offline macOS menu bar OCR utility — is currently under construction.
+    </p>
+
+    <div class="links">
+      <a class="button primary" href="./privacy-policy.html">プライバシーポリシー / Privacy Policy</a>
+      <a class="button" href="https://github.com/sawarame/OCRft" target="_blank" rel="noopener noreferrer">GitHub / サポート</a>
+    </div>
+
+    <p class="copyright">© 2026 OCRft (sawarame)</p>
+  </main>
+</body>
+</html>
