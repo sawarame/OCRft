@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 表示言語・グローバルショートカット・画面端ドロップタブの設定を提供する設定画面ビュー
+/// 一般設定（表示言語・ログイン時自動起動）・グローバルショートカット・画面端ドロップタブの設定を提供する設定画面ビュー
 struct SettingsView: View {
     /// グローバルショートカット状態を管理するマネージャ
     let hotKeyManager: HotKeyManager
@@ -8,13 +8,32 @@ struct SettingsView: View {
     @Bindable var dropTabSettingsManager: DropTabSettingsManager
     /// 表示言語および OCR 優先言語設定を管理するマネージャ
     @Bindable var languageManager: AppLanguageManager
+    /// ログイン時自動起動の状態と登録・解除を管理するマネージャ
+    let launchAtLoginManager: LaunchAtLoginManager
+
+    /// SettingsView を初期化する
+    /// - Parameter hotKeyManager: グローバルショートカット管理マネージャ
+    /// - Parameter dropTabSettingsManager: 画面端ドロップタブ設定管理マネージャ
+    /// - Parameter languageManager: 表示言語管理マネージャ
+    /// - Parameter launchAtLoginManager: ログイン時自動起動管理マネージャ（省略時は言語マネージャを共有して新規生成）
+    init(
+        hotKeyManager: HotKeyManager,
+        dropTabSettingsManager: DropTabSettingsManager,
+        languageManager: AppLanguageManager,
+        launchAtLoginManager: LaunchAtLoginManager? = nil
+    ) {
+        self.hotKeyManager = hotKeyManager
+        self.dropTabSettingsManager = dropTabSettingsManager
+        self.languageManager = languageManager
+        self.launchAtLoginManager = launchAtLoginManager ?? LaunchAtLoginManager(languageManager: languageManager)
+    }
 
     /// 設定画面の本体レイアウトを構築する
-    /// - Returns: 表示言語・グローバルショートカット・画面端ドロップタブの設定フォームを含むビュー
+    /// - Returns: 一般・グローバルショートカット・画面端ドロップタブの設定フォームを含むビュー
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                languageSection
+                generalSection
 
                 Divider()
                     .padding(.vertical, 2)
@@ -38,15 +57,38 @@ struct SettingsView: View {
         .frame(width: 480, height: 600, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.locale, languageManager.currentLocale)
+        .onAppear {
+            // 設定画面表示時に OS のログイン項目状態と確実に同期する
+            launchAtLoginManager.refreshStatus()
+        }
     }
 
-    /// アプリ表示言語および OCR 優先言語を切り替えるセクション
-    /// - Returns: 言語選択セクションビュー
-    private var languageSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(languageManager.localizedString("settings.language.title"))
-                    .font(.headline)
+    /// 表示言語とログイン時自動起動をまとめて設定する「一般」セクション
+    /// - Returns: 一般設定セクションビュー
+    private var generalSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(languageManager.localizedString("settings.general.title"))
+                .font(.headline)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 12) {
+                    Text(languageManager.localizedString("settings.language.picker_label"))
+                        .font(.callout)
+
+                    Spacer()
+
+                    Picker(
+                        languageManager.localizedString("settings.language.picker_label"),
+                        selection: $languageManager.selection
+                    ) {
+                        ForEach(AppLanguageSelection.allCases) { option in
+                            Text(languageManager.displayName(for: option)).tag(option)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .frame(width: 210)
+                }
 
                 Text(languageManager.localizedString("settings.language.description"))
                     .font(.caption)
@@ -54,23 +96,58 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: 12) {
-                Text(languageManager.localizedString("settings.language.picker_label"))
-                    .font(.callout)
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(
+                    languageManager.localizedString("settings.launch_at_login.toggle"),
+                    isOn: Binding(
+                        get: { launchAtLoginManager.isEnabled },
+                        set: { launchAtLoginManager.setEnabled($0) }
+                    )
+                )
+                .toggleStyle(.switch)
+                .font(.callout)
 
-                Spacer()
+                Text(languageManager.localizedString("settings.launch_at_login.description"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                Picker(
-                    languageManager.localizedString("settings.language.picker_label"),
-                    selection: $languageManager.selection
-                ) {
-                    ForEach(AppLanguageSelection.allCases) { option in
-                        Text(languageManager.displayName(for: option)).tag(option)
+                if launchAtLoginManager.requiresApproval {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(Color.orange)
+                                .font(.caption)
+                                .padding(.top, 1)
+
+                            Text(languageManager.localizedString("settings.launch_at_login.requires_approval"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Button(languageManager.localizedString("settings.launch_at_login.open_system_settings")) {
+                            launchAtLoginManager.openSystemSettingsLoginItems()
+                        }
+                        .controlSize(.small)
                     }
+                    .padding(.top, 2)
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .frame(width: 210)
+
+                if let errorMessage = launchAtLoginManager.errorMessage {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Color.red)
+                            .font(.caption)
+                            .padding(.top, 1)
+
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(Color.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 2)
+                }
             }
         }
     }

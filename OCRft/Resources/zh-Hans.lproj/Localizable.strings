@@ -86,10 +86,18 @@
 /* 設定画面 */
 "settings.window_title" = "OCRft 设置";
 
+"settings.general.title" = "通用";
 "settings.language.title" = "显示语言";
 "settings.language.description" = "选择应用显示语言和优先 OCR 识别语言。更改无需重启即可立即生效。";
 "settings.language.picker_label" = "语言";
 "settings.language.system" = "跟随系统设置";
+
+"settings.launch_at_login.toggle" = "登录时自动启动";
+"settings.launch_at_login.description" = "登录 Mac 时自动启动 OCRft 并常驻于菜单栏。";
+"settings.launch_at_login.requires_approval" = "要启用自动启动，请在“系统设置 → 通用 → 登录项”中允许 OCRft。";
+"settings.launch_at_login.open_system_settings" = "打开系统设置";
+"settings.launch_at_login.error.register_failed" = "无法启用登录时自动启动: %@";
+"settings.launch_at_login.error.unregister_failed" = "无法停用登录时自动启动: %@";
 
 "settings.hotkey.title" = "全局快捷键";
 "settings.hotkey.description" = "在任意应用中按下快捷键即可将面板置顶显示，并自动对剪贴板中的新图像执行 OCR 解析。";

@@ -34,6 +34,7 @@
 		100000010000000000000025 /* AppLanguageSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000027 /* AppLanguageSettings.swift */; };
 		100000010000000000000026 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 400000010000000000000010 /* Localizable.strings */; };
 		100000010000000000000027 /* RenderedPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000033 /* RenderedPreviewView.swift */; };
+		100000010000000000000028 /* LaunchAtLoginManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000034 /* LaunchAtLoginManager.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -80,6 +81,7 @@
 		200000010000000000000031 /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		200000010000000000000032 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/Localizable.strings; sourceTree = "<group>"; };
 		200000010000000000000033 /* RenderedPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderedPreviewView.swift; sourceTree = "<group>"; };
+		200000010000000000000034 /* LaunchAtLoginManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLoginManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -165,6 +167,7 @@
 				200000010000000000000015 /* HotKeySettingsStore.swift */,
 				200000010000000000000014 /* HotKeyShortcut.swift */,
 				200000010000000000000022 /* ImageDropPayloadExtractor.swift */,
+				200000010000000000000034 /* LaunchAtLoginManager.swift */,
 				200000010000000000000004 /* OCRDrawerViewModel.swift */,
 				200000010000000000000005 /* PanelWindowController.swift */,
 				200000010000000000000018 /* SettingsWindowController.swift */,
@@ -328,6 +331,7 @@
 				100000010000000000000024 /* ClipboardImageMonitor.swift in Sources */,
 				100000010000000000000025 /* AppLanguageSettings.swift in Sources */,
 				100000010000000000000027 /* RenderedPreviewView.swift in Sources */,
+				100000010000000000000028 /* LaunchAtLoginManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
