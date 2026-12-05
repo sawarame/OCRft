@@ -3,146 +3,3102 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OCRft — 準備中 / Coming Soon</title>
-  <meta name="description" content="macOS 向け完全オフライン OCR ユーティリティアプリ「OCRft」の公式ページ（準備中）。">
+  <title>OCRft — 表も構造もそのまま。macOS 向け完全オフライン OCR</title>
+  <meta name="description" content="macOS メニューバー常駐・完全オフラインの OCR ユーティリティアプリ「OCRft」。Apple Vision で表・見出し・リスト構造を保ったまま Markdown / HTML / テキストへ変換し、プレビュー上で直接編集・コピーできます。">
+  <link rel="canonical" href="https://ocrft.sawara.me/">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/icon-256.png">
+
+  <!-- OGP / SNS シェア用メタタグ -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://ocrft.sawara.me/">
+  <meta property="og:title" content="OCRft — 表も構造もそのまま。macOS 向け完全オフライン OCR">
+  <meta property="og:description" content="表・見出し・リスト構造を保ったまま Markdown / HTML / テキストへ変換。完全オフライン・App Sandbox 準拠の macOS メニューバー常駐 OCR アプリ。">
+  <meta property="og:image" content="https://ocrft.sawara.me/assets/screenshots/ja/01_structured_ocr.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="OCRft — 表も構造もそのまま。macOS 向け完全オフライン OCR">
+  <meta name="twitter:description" content="表・見出し・リスト構造を保ったまま Markdown / HTML / テキストへ変換する完全オフライン macOS OCR アプリ。">
+  <meta name="twitter:image" content="https://ocrft.sawara.me/assets/screenshots/ja/01_structured_ocr.jpg">
+
   <style>
-    /* ライト・ダークモード共通のカラー変数定義 */
+    /* =========================================================================
+       カラーシステムおよびデザイントークン（ライト / ダーク両対応）
+       ========================================================================= */
     :root {
-      --bg: #ffffff;
-      --surface: #f6f8fa;
-      --border: #d8dee4;
-      --text: #1f2328;
-      --muted: #59636e;
-      --accent: #0969da;
-      --badge-bg: rgba(9, 105, 218, 0.1);
-      --badge-text: #0969da;
+      --bg: #f8fafd;
+      --bg-hero-glow: radial-gradient(circle at 75% 15%, rgba(37, 99, 235, 0.14), transparent 48%),
+                      radial-gradient(circle at 15% 25%, rgba(96, 165, 250, 0.12), transparent 42%);
+      --surface: #ffffff;
+      --surface-subtle: #f1f5fb;
+      --surface-glass: rgba(255, 255, 255, 0.82);
+      --border: #dde5f0;
+      --border-strong: #c5d3e6;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: rgba(37, 99, 235, 0.1);
+      --accent-soft-strong: rgba(37, 99, 235, 0.16);
+      --badge-green-bg: #dcfce7;
+      --badge-green-text: #15803d;
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 24px 60px rgba(15, 23, 42, 0.12);
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+      --kbd-bg: #ffffff;
+      --kbd-border: #cbd5e1;
+      --bbox-border: rgba(37, 99, 235, 0.65);
+      --bbox-bg: rgba(37, 99, 235, 0.07);
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --radius-xl: 24px;
+      --max-width: 1140px;
     }
 
     @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0d1117;
-        --surface: #161b22;
-        --border: #30363d;
-        --text: #e6edf3;
-        --muted: #9198a1;
-        --accent: #58a6ff;
-        --badge-bg: rgba(88, 166, 255, 0.14);
-        --badge-text: #58a6ff;
+      :root:not([data-theme="light"]) {
+        --bg: #0b111e;
+        --bg-hero-glow: radial-gradient(circle at 75% 15%, rgba(59, 130, 246, 0.2), transparent 48%),
+                        radial-gradient(circle at 15% 25%, rgba(37, 99, 235, 0.14), transparent 44%);
+        --surface: #121a2b;
+        --surface-subtle: #182236;
+        --surface-glass: rgba(11, 17, 30, 0.84);
+        --border: #25334d;
+        --border-strong: #35496b;
+        --text: #f1f5f9;
+        --text-secondary: #cbd5e1;
+        --text-muted: #94a3b8;
+        --accent: #60a5fa;
+        --accent-hover: #3b82f6;
+        --accent-soft: rgba(96, 165, 250, 0.15);
+        --accent-soft-strong: rgba(96, 165, 250, 0.24);
+        --badge-green-bg: rgba(34, 197, 94, 0.18);
+        --badge-green-text: #4ade80;
+        --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+        --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.35);
+        --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.5);
+        --code-bg: #070b14;
+        --code-text: #e2e8f0;
+        --kbd-bg: #1e293b;
+        --kbd-border: #334155;
+        --bbox-border: rgba(96, 165, 250, 0.72);
+        --bbox-bg: rgba(96, 165, 250, 0.12);
       }
     }
 
-    * {
+    :root[data-theme="dark"] {
+      --bg: #0b111e;
+      --bg-hero-glow: radial-gradient(circle at 75% 15%, rgba(59, 130, 246, 0.2), transparent 48%),
+                      radial-gradient(circle at 15% 25%, rgba(37, 99, 235, 0.14), transparent 44%);
+      --surface: #121a2b;
+      --surface-subtle: #182236;
+      --surface-glass: rgba(11, 17, 30, 0.84);
+      --border: #25334d;
+      --border-strong: #35496b;
+      --text: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent: #60a5fa;
+      --accent-hover: #3b82f6;
+      --accent-soft: rgba(96, 165, 250, 0.15);
+      --accent-soft-strong: rgba(96, 165, 250, 0.24);
+      --badge-green-bg: rgba(34, 197, 94, 0.18);
+      --badge-green-text: #4ade80;
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.35);
+      --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.5);
+      --code-bg: #070b14;
+      --code-text: #e2e8f0;
+      --kbd-bg: #1e293b;
+      --kbd-border: #334155;
+      --bbox-border: rgba(96, 165, 250, 0.72);
+      --bbox-bg: rgba(96, 165, 250, 0.12);
+    }
+
+    /* =========================================================================
+       ベースリセットおよびタイポグラフィ
+       ========================================================================= */
+    *, *::before, *::after {
       box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 84px;
     }
 
     body {
       margin: 0;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Segoe UI", Roboto, sans-serif;
       background-color: var(--bg);
+      background-image: var(--bg-hero-glow);
+      background-repeat: no-repeat;
       color: var(--text);
-      line-height: 1.7;
+      line-height: 1.65;
+      overflow-x: clip;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
     }
 
-    .card {
-      width: 100%;
-      max-width: 560px;
-      padding: 40px 32px;
-      border-radius: 16px;
-      border: 1px solid var(--border);
-      background-color: var(--surface);
-      text-align: center;
-    }
-
-    .badge {
-      display: inline-block;
-      padding: 4px 12px;
-      border-radius: 999px;
-      background-color: var(--badge-bg);
-      color: var(--badge-text);
-      font-size: 0.82rem;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-      margin-bottom: 16px;
-    }
-
-    h1 {
-      margin: 0 0 12px;
-      font-size: 2rem;
-      line-height: 1.25;
-    }
-
-    p {
-      margin: 0 0 12px;
-      color: var(--muted);
-      font-size: 0.96rem;
-    }
-
-    .links {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 12px;
-      margin-top: 28px;
-    }
-
-    .button {
-      display: inline-block;
-      padding: 10px 18px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background-color: var(--bg);
-      color: var(--text);
-      font-size: 0.92rem;
-      font-weight: 600;
+    a {
+      color: var(--accent);
       text-decoration: none;
     }
 
-    .button:hover {
+    a:hover {
+      text-decoration: underline;
+    }
+
+    img {
+      max-width: 100%;
+      display: block;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      padding: 2px 7px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.78rem;
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--text);
+      background-color: var(--kbd-bg);
+      border: 1px solid var(--kbd-border);
+      border-bottom-width: 2px;
+      border-radius: 6px;
+      box-shadow: 0 1px 0 rgba(15, 23, 42, 0.06);
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* =========================================================================
+       スティッキーヘッダー・ナビゲーション
+       ========================================================================= */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: saturate(180%) blur(18px);
+      -webkit-backdrop-filter: saturate(180%) blur(18px);
+      background-color: var(--surface-glass);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      height: 66px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 1.1rem;
+      letter-spacing: -0.02em;
+      text-decoration: none;
+    }
+
+    .brand:hover {
+      text-decoration: none;
+    }
+
+    .brand img {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.24);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .nav-links a {
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: color 0.15s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .lang-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background-color: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+
+    .lang-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      transition: all 0.15s ease;
+    }
+
+    .lang-btn.active {
+      background-color: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      color: var(--text-secondary);
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .icon-btn:hover {
       border-color: var(--accent);
       color: var(--accent);
     }
 
-    .button.primary {
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 20px;
+      border-radius: 12px;
+      font-size: 0.94rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      color: var(--text);
+      text-decoration: none;
+      transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .btn:hover {
+      text-decoration: none;
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .btn-sm {
+      padding: 7px 14px;
+      font-size: 0.84rem;
+      border-radius: 10px;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      border-color: transparent;
+      color: #ffffff;
+      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.28);
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #1d4ed8, #1e40af);
+      color: #ffffff;
+      border-color: transparent;
+      box-shadow: 0 10px 24px rgba(37, 99, 235, 0.36);
+    }
+
+    /* =========================================================================
+       ヒーローセクション
+       ========================================================================= */
+    .hero {
+      padding: 56px 0 44px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+      gap: 40px;
+      align-items: center;
+    }
+
+    .hero-grid > *,
+    .features-grid > *,
+    .steps-grid > *,
+    .install-grid > *,
+    .privacy-banner > *,
+    .trust-grid > *,
+    .specs-grid > * {
+      min-width: 0;
+    }
+
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--accent);
+      margin-bottom: 20px;
+    }
+
+    .hero-eyebrow-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: #22c55e;
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
+    }
+
+    .hero h1 {
+      margin: 0 0 18px;
+      font-size: clamp(1.75rem, 3.2vw, 2.75rem);
+      font-weight: 800;
+      line-height: 1.2;
+      letter-spacing: -0.03em;
+      text-wrap: balance;
+    }
+
+    .nowrap {
+      white-space: nowrap;
+    }
+
+    .hero-accent {
+      background: linear-gradient(135deg, #2563eb 0%, #3b82f6 55%, #0284c7 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-lead {
+      margin: 0 0 28px;
+      font-size: 1.05rem;
+      color: var(--text-secondary);
+      max-width: 540px;
+    }
+
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    /* クイックコピー用 Homebrew コマンドバー */
+    .brew-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      max-width: 470px;
+      padding: 8px 10px 8px 14px;
+      border-radius: 12px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 16px;
+    }
+
+    .brew-bar code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.83rem;
+      color: var(--text);
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .brew-prompt {
+      color: var(--accent);
+      user-select: none;
+      margin-right: 6px;
+    }
+
+    .copy-mini-btn {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background-color: var(--surface-subtle);
+      color: var(--text);
+      font-size: 0.78rem;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+
+    .copy-mini-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .hero-meta span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* =========================================================================
+       インタラクティブ OCRft ドロワーデモ（実機 UI 風）
+       ========================================================================= */
+    .demo-shell {
+      position: relative;
+    }
+
+    .demo-sample-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 10px;
+      margin-bottom: 12px;
+    }
+
+    .demo-label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .demo-sample-tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 999px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .demo-sample-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      transition: all 0.15s ease;
+    }
+
+    .demo-sample-btn.active {
+      background-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .drawer-mock {
+      background-color: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background-color: var(--surface-subtle);
+    }
+
+    .drawer-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .drawer-title img {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+    }
+
+    .drawer-toolbar-icons {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--text-muted);
+    }
+
+    .drawer-body {
+      padding: 14px 16px 16px;
+    }
+
+    /* 元画像＋バウンディングボックスエリア */
+    .source-preview-frame {
+      background-color: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+      overflow-x: auto;
+    }
+
+    .bbox-heading {
+      display: inline-block;
+      padding: 3px 8px;
+      border: 1.5px solid var(--bbox-border);
+      background-color: var(--bbox-bg);
+      border-radius: 5px;
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    .bbox-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 3px;
+      font-size: 0.78rem;
+    }
+
+    .bbox-table th,
+    .bbox-table td {
+      padding: 5px 8px;
+      border: 1px solid var(--bbox-border);
+      background-color: var(--bbox-bg);
+      border-radius: 4px;
+      text-align: left;
+      color: var(--text);
+    }
+
+    .bbox-table th {
+      font-weight: 700;
+      background-color: var(--accent-soft-strong);
+    }
+
+    .bbox-list-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .bbox-line {
+      padding: 5px 9px;
+      border: 1px solid var(--bbox-border);
+      background-color: var(--bbox-bg);
+      border-radius: 5px;
+      font-size: 0.78rem;
+      color: var(--text);
+    }
+
+    /* 出力形式セグメントコントロール */
+    .format-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .segmented {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 3px;
+      border-radius: 10px;
+      background-color: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 6px 8px;
+      border-radius: 7px;
+      transition: all 0.15s ease;
+    }
+
+    .seg-btn.active {
+      background-color: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .format-hint {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+    }
+
+    /* エディタ本体（ソース / プレビュー） */
+    .editor-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background-color: var(--bg);
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+
+    .editor-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      background-color: var(--surface-subtle);
+    }
+
+    .editor-format-name {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      gap: 4px;
+    }
+
+    .mode-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      color: var(--text-secondary);
+      font-size: 0.74rem;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+
+    .mode-btn.active {
       background-color: var(--accent);
       border-color: var(--accent);
       color: #ffffff;
     }
 
-    .button.primary:hover {
-      opacity: 0.92;
-      color: #ffffff;
+    .mode-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
     }
 
-    .copyright {
-      margin-top: 28px;
+    .rich-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--border);
+      background-color: var(--surface);
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+    }
+
+    .rich-toolbar[hidden] {
+      display: none;
+    }
+
+    .rich-chip {
+      padding: 2px 6px;
+      border-radius: 5px;
+      background-color: var(--surface-subtle);
+      font-weight: 700;
+    }
+
+    .rich-chip.active {
+      background-color: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .editor-content {
+      padding: 12px 14px;
+      min-height: 162px;
+      max-height: 210px;
+      overflow: auto;
+      font-size: 0.8rem;
+      line-height: 1.6;
+    }
+
+    .editor-code {
+      margin: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text);
+    }
+
+    .tok-head { color: var(--accent); font-weight: 700; }
+    .tok-tag { color: var(--accent); }
+    .tok-muted { color: var(--text-muted); }
+
+    .preview-render h4 {
+      margin: 0 0 8px;
+      font-size: 0.94rem;
+    }
+
+    .preview-render p {
+      margin: 0 0 8px;
+      color: var(--text-secondary);
       font-size: 0.82rem;
-      color: var(--muted);
+    }
+
+    .preview-render ul {
+      margin: 0 0 8px;
+      padding-left: 1.25em;
+      font-size: 0.8rem;
+    }
+
+    .preview-render li {
+      margin-bottom: 3px;
+    }
+
+    .preview-render table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.78rem;
+    }
+
+    .preview-render th,
+    .preview-render td {
+      padding: 5px 8px;
+      border: 1px solid var(--border);
+      text-align: left;
+    }
+
+    .preview-render th {
+      background-color: var(--surface-subtle);
+      font-weight: 700;
+    }
+
+    .preview-render blockquote {
+      margin: 8px 0 0;
+      padding: 5px 10px;
+      border-left: 3px solid var(--accent);
+      background-color: var(--surface-subtle);
+      border-radius: 0 6px 6px 0;
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+
+    .drawer-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .drawer-status {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
+    .drawer-copy-btn {
+      padding: 8px 14px;
+      border-radius: 9px;
+      border: 0;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #ffffff;
+      font-size: 0.8rem;
+      font-weight: 600;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    .drawer-copy-btn:hover {
+      opacity: 0.94;
+      transform: translateY(-1px);
+    }
+
+    /* =========================================================================
+       トラスト・ハイライト帯
+       ========================================================================= */
+    .trust-strip {
+      padding: 18px 0 36px;
+    }
+
+    .trust-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+
+    .trust-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .trust-icon {
+      flex-shrink: 0;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background-color: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .trust-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+
+    .trust-sub {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
+    /* =========================================================================
+       共通セクションヘッダー
+       ========================================================================= */
+    .section {
+      padding: 64px 0;
+    }
+
+    .section-head {
+      text-align: center;
+      max-width: 760px;
+      margin: 0 auto 40px;
+    }
+
+    .section-tag {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background-color: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+
+    .section-head h2 {
+      margin: 0 0 12px;
+      font-size: clamp(1.55rem, 2.8vw, 2.2rem);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.25;
+    }
+
+    .section-head p {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 0.98rem;
+    }
+
+    /* =========================================================================
+       主な特長グリッド
+       ========================================================================= */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .feature-card {
+      padding: 26px 24px;
+      border-radius: var(--radius-lg);
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .feature-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--accent);
+      box-shadow: var(--shadow-md);
+    }
+
+    .feature-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(59, 130, 246, 0.08));
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 16px;
+    }
+
+    .feature-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.02rem;
+      font-weight: 700;
+      line-height: 1.38;
+      text-wrap: balance;
+    }
+
+    .feature-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+    }
+
+    .lang-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 14px;
+    }
+
+    .lang-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background-color: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    /* =========================================================================
+       スクリーンショットギャラリー
+       ========================================================================= */
+    .gallery-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 24px;
+    }
+
+    .gallery-tab {
+      padding: 9px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      color: var(--text-secondary);
+      font-size: 0.86rem;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+
+    .gallery-tab:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .gallery-tab.active {
+      background-color: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
+    }
+
+    .gallery-stage {
+      position: relative;
+      border-radius: var(--radius-xl);
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      background-color: var(--surface);
+      box-shadow: var(--shadow-lg);
+      cursor: zoom-in;
+    }
+
+    .gallery-stage img {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+    }
+
+    .gallery-zoom-hint {
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background-color: rgba(15, 23, 42, 0.72);
+      color: #ffffff;
+      font-size: 0.78rem;
+      font-weight: 600;
+      backdrop-filter: blur(8px);
+    }
+
+    .gallery-thumbs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .gallery-thumb {
+      padding: 0;
+      border: 2px solid transparent;
+      border-radius: 12px;
+      overflow: hidden;
+      background-color: var(--surface);
+      opacity: 0.72;
+      transition: all 0.15s ease;
+    }
+
+    .gallery-thumb:hover {
+      opacity: 0.95;
+    }
+
+    .gallery-thumb.active {
+      border-color: var(--accent);
+      opacity: 1;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.2);
+    }
+
+    .gallery-thumb img {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+    }
+
+    /* =========================================================================
+       使い方 3 ステップ & ショートカット一覧
+       ========================================================================= */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      margin-bottom: 28px;
+    }
+
+    .step-card {
+      padding: 26px 24px;
+      border-radius: var(--radius-lg);
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background-color: var(--accent);
+      color: #ffffff;
+      font-size: 0.9rem;
+      font-weight: 800;
+      margin-bottom: 14px;
+    }
+
+    .step-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.04rem;
+    }
+
+    .step-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+    }
+
+    .shortcuts-panel {
+      padding: 24px 28px;
+      border-radius: var(--radius-lg);
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .shortcuts-panel h3 {
+      margin: 0 0 16px;
+      font-size: 1.02rem;
+    }
+
+    .shortcuts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px 28px;
+    }
+
+    .shortcut-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px dashed var(--border);
+      font-size: 0.88rem;
+    }
+
+    .shortcut-row span:first-child {
+      color: var(--text-secondary);
+    }
+
+    .shortcut-keys {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    /* =========================================================================
+       プライバシーバナー
+       ========================================================================= */
+    .privacy-banner {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
+      gap: 28px;
+      align-items: center;
+      padding: 36px 36px;
+      border-radius: var(--radius-xl);
+      background: linear-gradient(135deg, var(--surface) 0%, var(--surface-subtle) 100%);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-md);
+    }
+
+    .privacy-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background-color: var(--badge-green-bg);
+      color: var(--badge-green-text);
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .privacy-banner h2 {
+      margin: 0 0 10px;
+      font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+      line-height: 1.3;
+    }
+
+    .privacy-banner p {
+      margin: 0 0 18px;
+      color: var(--text-secondary);
+      font-size: 0.94rem;
+    }
+
+    .privacy-checklist {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .privacy-checklist li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
+
+    .check-dot {
+      color: var(--badge-green-text);
+      flex-shrink: 0;
+    }
+
+    /* =========================================================================
+       インストール & 動作環境
+       ========================================================================= */
+    .install-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    .install-card {
+      padding: 28px 26px;
+      border-radius: var(--radius-lg);
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .install-card.featured {
+      border-color: var(--accent);
+      box-shadow: 0 10px 30px rgba(37, 99, 235, 0.1);
+    }
+
+    .install-pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background-color: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.74rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .install-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.15rem;
+    }
+
+    .install-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+    }
+
+    .code-snippet {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background-color: var(--code-bg);
+      color: var(--code-text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.85rem;
+    }
+
+    .code-snippet code {
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .code-snippet button {
+      flex-shrink: 0;
+      white-space: nowrap;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+
+    .code-snippet button:hover {
+      background-color: rgba(255, 255, 255, 0.18);
+    }
+
+    .specs-card {
+      padding: 24px 28px;
+      border-radius: var(--radius-lg);
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .specs-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 16px;
+    }
+
+    .spec-label {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .spec-value {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    /* =========================================================================
+       FAQ アコーディオン
+       ========================================================================= */
+    .faq-list {
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .faq-item {
+      border-radius: var(--radius-md);
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .faq-item summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 22px;
+      font-weight: 700;
+      font-size: 0.96rem;
+      cursor: pointer;
+    }
+
+    .faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .faq-chevron {
+      flex-shrink: 0;
+      color: var(--text-muted);
+      transition: transform 0.2s ease;
+    }
+
+    .faq-item[open] .faq-chevron {
+      transform: rotate(180deg);
+      color: var(--accent);
+    }
+
+    .faq-answer {
+      padding: 0 22px 18px;
+      color: var(--text-secondary);
+      font-size: 0.92rem;
+    }
+
+    /* =========================================================================
+       フッター
+       ========================================================================= */
+    .site-footer {
+      margin-top: 32px;
+      padding: 36px 0 48px;
+      border-top: 1px solid var(--border);
+      background-color: var(--surface);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .footer-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .footer-brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+    }
+
+    .footer-copy {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      font-size: 0.88rem;
+      font-weight: 500;
+    }
+
+    .footer-links a {
+      color: var(--text-secondary);
+    }
+
+    .footer-links a:hover {
+      color: var(--accent);
+    }
+
+    /* =========================================================================
+       ライトボックスモーダルおよびトースト通知
+       ========================================================================= */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background-color: rgba(7, 11, 20, 0.86);
+      backdrop-filter: blur(8px);
+    }
+
+    .lightbox.open {
+      display: flex;
+    }
+
+    .lightbox-inner {
+      position: relative;
+      max-width: 1120px;
+      width: 100%;
+    }
+
+    .lightbox-inner img {
+      width: 100%;
+      border-radius: 16px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+
+    .lightbox-close {
+      position: absolute;
+      top: -44px;
+      right: 0;
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background-color: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      font-size: 1.2rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .lightbox-nav {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 42px;
+      height: 42px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background-color: rgba(15, 23, 42, 0.65);
+      color: #ffffff;
+      font-size: 1.2rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .lightbox-prev { left: 14px; }
+    .lightbox-next { right: 14px; }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 28px;
+      transform: translateX(-50%) translateY(20px);
+      z-index: 1000;
+      padding: 10px 18px;
+      border-radius: 999px;
+      background-color: #0f172a;
+      color: #ffffff;
+      font-size: 0.86rem;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* =========================================================================
+       レスポンシブ調整
+       ========================================================================= */
+    @media (max-width: 980px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+        gap: 36px;
+      }
+
+      .hero-lead {
+        max-width: none;
+      }
+
+      .trust-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .features-grid,
+      .steps-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .privacy-banner {
+        grid-template-columns: 1fr;
+        padding: 28px 24px;
+      }
+
+      .specs-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .nav-links {
+        display: none;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .container {
+        padding: 0 16px;
+      }
+
+      .hero {
+        padding: 32px 0 28px;
+      }
+
+      .section {
+        padding: 46px 0;
+      }
+
+      .trust-grid,
+      .features-grid,
+      .steps-grid,
+      .install-grid,
+      .shortcuts-grid,
+      .specs-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .gallery-thumbs {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .header-cta {
+        display: none;
+      }
+
+      .brew-bar,
+      .code-snippet {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .drawer-body {
+        padding: 12px;
+      }
+
+      .bbox-table {
+        font-size: 0.72rem;
+      }
+
+      .bbox-table th,
+      .bbox-table td {
+        padding: 4px 6px;
+      }
     }
   </style>
 </head>
 <body>
-  <main class="card">
-    <span class="badge">準備中 / Coming Soon</span>
-    <h1>OCRft</h1>
-    <p>
-      macOS 向け完全オフライン OCR ユーティリティアプリ「OCRft」の公式ページは現在準備中です。
-    </p>
-    <p lang="en">
-      The official page for OCRft — a fully offline macOS menu bar OCR utility — is currently under construction.
-    </p>
+  <!-- スティッキーヘッダー -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top">
+        <img src="./assets/icon-256.png" alt="OCRft アプリアイコン" width="32" height="32">
+        <span>OCRft</span>
+      </a>
 
-    <div class="links">
-      <a class="button primary" href="./privacy-policy.html">プライバシーポリシー / Privacy Policy</a>
-      <a class="button" href="https://github.com/sawarame/OCRft" target="_blank" rel="noopener noreferrer">GitHub / サポート</a>
+      <nav class="nav-links" aria-label="メインナビゲーション">
+        <a href="#features" data-i18n="nav.features">主な特長</a>
+        <a href="#screenshots" data-i18n="nav.screenshots">画面イメージ</a>
+        <a href="#workflow" data-i18n="nav.workflow">使い方</a>
+        <a href="#install" data-i18n="nav.install">インストール</a>
+        <a href="#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="lang-toggle" role="group" aria-label="表示言語切替">
+          <button type="button" class="lang-btn active" data-lang-select="ja" aria-pressed="true">日本語</button>
+          <button type="button" class="lang-btn" data-lang-select="en" aria-pressed="false">EN</button>
+        </div>
+
+        <button type="button" class="icon-btn" id="themeToggle" aria-label="ライト・ダークテーマ切替" title="テーマ切替">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </button>
+
+        <a class="btn btn-primary btn-sm header-cta" href="#install" data-i18n="nav.download">入手する</a>
+      </div>
     </div>
+  </header>
 
-    <p class="copyright">© 2026 OCRft (sawarame)</p>
+  <main id="top">
+    <!-- ヒーローセクション -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-eyebrow">
+            <span class="hero-eyebrow-dot" aria-hidden="true"></span>
+            <span data-i18n="hero.eyebrow">macOS メニューバー常駐 · 100% オフライン OCR</span>
+          </div>
+
+          <h1 data-i18n-html="hero.title">
+            表も構造もそのまま。<br>画像を瞬時に <span class="nowrap"><span class="hero-accent">Markdown</span> へ</span>
+          </h1>
+
+          <p class="hero-lead" data-i18n="hero.lead">
+            OCRft は Apple Vision を用いた macOS 向け完全オフライン OCR ユーティリティ。スクリーンショットや画像内の表・見出し・リスト構造を解析し、Markdown / HTML / テキストとしてプレビュー編集・コピーできます。
+          </p>
+
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#install">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span data-i18n="hero.ctaInstall">インストール方法を見る</span>
+            </a>
+
+            <a class="btn" href="https://github.com/sawarame/OCRft" target="_blank" rel="noopener noreferrer">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"></path>
+              </svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+
+          <div class="brew-bar">
+            <code><span class="brew-prompt">$</span>brew install --cask sawarame/tap/ocrft</code>
+            <button type="button" class="copy-mini-btn" data-copy-text="brew install --cask sawarame/tap/ocrft">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span data-i18n="common.copy">コピー</span>
+            </button>
+          </div>
+
+          <div class="hero-meta">
+            <span data-i18n="hero.metaOs">macOS 14.0 Sonoma 以降</span>
+            <span>·</span>
+            <span data-i18n="hero.metaArch">Apple Silicon &amp; Intel 対応</span>
+            <span>·</span>
+            <span data-i18n="hero.metaLang">5 言語対応</span>
+          </div>
+        </div>
+
+        <!-- インタラクティブ OCRft ドロワーデモ -->
+        <div class="demo-shell">
+          <div class="demo-sample-bar">
+            <span class="demo-label">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <span data-i18n="demo.label">出力切替をお試しください</span>
+            </span>
+            <div class="demo-sample-tabs" role="tablist" aria-label="デモサンプル切替">
+              <button type="button" class="demo-sample-btn active" data-sample="table" role="tab" aria-selected="true" data-i18n="demo.sampleTable">表データ</button>
+              <button type="button" class="demo-sample-btn" data-sample="checklist" role="tab" aria-selected="false" data-i18n="demo.sampleChecklist">議事録・リスト</button>
+            </div>
+          </div>
+
+          <div class="drawer-mock" aria-label="OCRft インタラクティブプレビュー">
+            <div class="drawer-header">
+              <div class="drawer-title">
+                <img src="./assets/icon-256.png" alt="" width="18" height="18">
+                <span>OCRft</span>
+              </div>
+              <div class="drawer-toolbar-icons" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+              </div>
+            </div>
+
+            <div class="drawer-body">
+              <!-- バウンディングボックス付き認識元画像プレビュー -->
+              <div class="source-preview-frame" id="demoSourcePreview"></div>
+
+              <!-- 出力形式切替 -->
+              <div class="format-row">
+                <div class="segmented" role="tablist" aria-label="出力フォーマット">
+                  <button type="button" class="seg-btn active" data-format="markdown" role="tab" aria-selected="true">Markdown</button>
+                  <button type="button" class="seg-btn" data-format="html" role="tab" aria-selected="false">HTML</button>
+                  <button type="button" class="seg-btn" data-format="text" role="tab" aria-selected="false">Text</button>
+                </div>
+                <span class="format-hint">⌘1–3</span>
+              </div>
+
+              <!-- 出力ソース／プレビュー表示エリア -->
+              <div class="editor-box">
+                <div class="editor-head">
+                  <span class="editor-format-name" id="demoFormatLabel">Markdown</span>
+                  <div class="mode-switch">
+                    <button type="button" class="mode-btn active" data-mode="source" data-i18n="demo.source">ソース</button>
+                    <button type="button" class="mode-btn" data-mode="preview" data-i18n="demo.preview">プレビュー</button>
+                  </div>
+                </div>
+                <div class="rich-toolbar" id="demoRichToolbar" hidden>
+                  <span class="rich-chip active">H2</span>
+                  <span class="rich-chip">B</span>
+                  <span class="rich-chip"><em>I</em></span>
+                  <span class="rich-chip">&lt;/&gt;</span>
+                  <span class="rich-chip">•</span>
+                  <span class="rich-chip">1.</span>
+                  <span class="rich-chip">“”</span>
+                  <span class="rich-chip">🔗</span>
+                </div>
+                <div class="editor-content" id="demoOutput"></div>
+              </div>
+
+              <div class="drawer-footer">
+                <span class="drawer-status" id="demoStatus">表 1件 (4×3)</span>
+                <button type="button" class="drawer-copy-btn" id="demoCopyBtn" data-i18n="demo.copyAndClose">コピーして閉じる (⏎)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ハイライトトラスト帯 -->
+    <section class="trust-strip" aria-label="主な安心ポイント">
+      <div class="container trust-grid">
+        <div class="trust-item">
+          <div class="trust-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+          </div>
+          <div>
+            <div class="trust-title" data-i18n="trust.offlineTitle">完全オフライン</div>
+            <div class="trust-sub" data-i18n="trust.offlineSub">Apple Vision で端末内完結</div>
+          </div>
+        </div>
+
+        <div class="trust-item">
+          <div class="trust-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+          </div>
+          <div>
+            <div class="trust-title" data-i18n="trust.privacyTitle">データ収集ゼロ</div>
+            <div class="trust-sub" data-i18n="trust.privacySub">画像・文字を外部送信しない</div>
+          </div>
+        </div>
+
+        <div class="trust-item">
+          <div class="trust-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </div>
+          <div>
+            <div class="trust-title" data-i18n="trust.permTitle">特別な権限は不要</div>
+            <div class="trust-sub" data-i18n="trust.permSub">App Sandbox 準拠で安心</div>
+          </div>
+        </div>
+
+        <div class="trust-item">
+          <div class="trust-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+          </div>
+          <div>
+            <div class="trust-title" data-i18n="trust.langTitle">5 言語＆OCR連動</div>
+            <div class="trust-sub" data-i18n="trust.langSub">日・英・中(簡/繁)・韓</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 主な特長セクション -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-tag">FEATURES</span>
+          <h2 data-i18n="features.heading">文字を読むだけで終わらない、実用特化の OCR</h2>
+          <p data-i18n="features.sub">
+            画像からそのままドキュメントへ貼れる品質を目指し、構造解析・プレビュー編集・クイック起動をひとつにまとめました。
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="3" y1="15" x2="21" y2="15"></line><line x1="9" y1="3" x2="9" y2="21"></line></svg>
+            </div>
+            <h3 data-i18n="features.f1Title">表・見出し・リストを自動構造化</h3>
+            <p data-i18n="features.f1Desc">
+              単なるテキスト抽出ではなく、表の行・列配置や見出し、箇条書き・番号付きリスト、段落を自動判別。そのまま貼れる Markdown / HTML / Text へ変換します。
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </div>
+            <h3 data-i18n="features.f2Title">ソース＆プレビュー直接編集</h3>
+            <p data-i18n="features.f2Desc">
+              Markdown / HTML 出力時は等幅のソース編集とレンダリング済みプレビュー編集をワンクリック切替。太字・斜体・見出し・リスト・引用・リンクを直感的に整えて双方向同期します。
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+            </div>
+            <h3 data-i18n="features.f3Title">作業を止めない 3 つのクイック起動</h3>
+            <p data-i18n="features.f3Desc">
+              グローバルショートカット（既定 ⌥⇧O）、画像ドラッグ時に現れる画面端ドロップタブ、スクショや画像コピーを検知するクリップボード起動タブで即座に解析できます。
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><rect x="7" y="7" width="10" height="10" rx="1"></rect></svg>
+            </div>
+            <h3 data-i18n="features.f4Title">バウンディングボックス付き画像確認</h3>
+            <p data-i18n="features.f4Desc">
+              読み込んだ元画像の上に認識ブロックの枠線を重ねて表示。読み取り漏れやテーブル・段落の対応関係をひと目で検証できます。
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+            </div>
+            <h3 data-i18n="features.f5Title">完全オフライン・プライバシー重視</h3>
+            <p data-i18n="features.f5Desc">
+              OCR 解析からプレビュー描画まで Mac 端末内で完全完結。機密資料や社内スクリーンショットも外部へ一切送信せず、アクセシビリティや画面収録権限も不要です。
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+            </div>
+            <h3 data-i18n="features.f6Title">5 言語対応・OCR 優先言語を自動連動</h3>
+            <p data-i18n="features.f6Desc">
+              設定画面から再起動なしで UI 言語と Vision OCR の優先認識言語を即座に切り替え。多言語ドキュメントの読み取りもスムーズです。
+            </p>
+            <div class="lang-pills" aria-label="対応言語一覧">
+              <span class="lang-pill">日本語</span>
+              <span class="lang-pill">English</span>
+              <span class="lang-pill">简体中文</span>
+              <span class="lang-pill">繁體中文</span>
+              <span class="lang-pill">한국어</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- スクリーンショットギャラリー -->
+    <section class="section" id="screenshots">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-tag">SCREENSHOTS</span>
+          <h2 data-i18n="gallery.heading">実際の画面イメージ</h2>
+          <p data-i18n="gallery.sub">
+            macOS に自然に溶け込むメニューバードロワーと、直感的なプレビュー編集・画面端タブの動作をご覧ください。
+          </p>
+        </div>
+
+        <div class="gallery-tabs" role="tablist" aria-label="スクリーンショット切替">
+          <button type="button" class="gallery-tab active" data-slide="0" role="tab" aria-selected="true" data-i18n="gallery.tab0">1. 表・構造化 OCR</button>
+          <button type="button" class="gallery-tab" data-slide="1" role="tab" aria-selected="false" data-i18n="gallery.tab1">2. リッチテキスト編集</button>
+          <button type="button" class="gallery-tab" data-slide="2" role="tab" aria-selected="false" data-i18n="gallery.tab2">3. 3 つのクイック起動</button>
+          <button type="button" class="gallery-tab" data-slide="3" role="tab" aria-selected="false" data-i18n="gallery.tab3">4. オフライン＆5 言語設定</button>
+        </div>
+
+        <div class="gallery-stage" id="galleryStage" role="button" tabindex="0" aria-label="スクリーンショットを拡大表示">
+          <img id="galleryMainImg" src="./assets/screenshots/ja/01_structured_ocr.jpg" alt="OCRft 表・構造化 OCR の画面イメージ" loading="lazy">
+          <span class="gallery-zoom-hint">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
+            <span data-i18n="gallery.zoom">クリックして拡大</span>
+          </span>
+        </div>
+
+        <div class="gallery-thumbs">
+          <button type="button" class="gallery-thumb active" data-slide="0" aria-label="スライド 1 を表示">
+            <img data-thumb-index="0" src="./assets/screenshots/ja/01_structured_ocr.jpg" alt="" loading="lazy">
+          </button>
+          <button type="button" class="gallery-thumb" data-slide="1" aria-label="スライド 2 を表示">
+            <img data-thumb-index="1" src="./assets/screenshots/ja/02_rich_preview.jpg" alt="" loading="lazy">
+          </button>
+          <button type="button" class="gallery-thumb" data-slide="2" aria-label="スライド 3 を表示">
+            <img data-thumb-index="2" src="./assets/screenshots/ja/03_quick_triggers.jpg" alt="" loading="lazy">
+          </button>
+          <button type="button" class="gallery-thumb" data-slide="3" aria-label="スライド 4 を表示">
+            <img data-thumb-index="3" src="./assets/screenshots/ja/04_offline_settings.jpg" alt="" loading="lazy">
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 使い方 & キーボードショートカット -->
+    <section class="section" id="workflow">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-tag">WORKFLOW</span>
+          <h2 data-i18n="workflow.heading">3 ステップで、元の作業へすぐ戻る</h2>
+          <p data-i18n="workflow.sub">
+            キーボード中心でもマウス中心でも、最短距離で画像をテキスト化できます。
+          </p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-num">1</div>
+            <h3 data-i18n="workflow.s1Title">画像を渡す・ショートカットで開く</h3>
+            <p data-i18n="workflow.s1Desc">
+              ⌥⇧O でクリップボード画像を自動解析、または画像を画面端ドロップタブへドラッグ＆ドロップ。⌘⌃⇧4 のスクショ後も画面端タブを 1 クリックするだけ。
+            </p>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">2</div>
+            <h3 data-i18n="workflow.s2Title">形式切替・プレビューで微調整</h3>
+            <p data-i18n="workflow.s2Desc">
+              ⌘1〜⌘3 で Markdown / HTML / Text を瞬時に切替。バウンディングボックスと見比べながら、ソースまたはプレビュー上で直感的に編集できます。
+            </p>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">3</div>
+            <h3 data-i18n="workflow.s3Title">Enter ひとつでコピーして閉じる</h3>
+            <p data-i18n="workflow.s3Desc">
+              「コピーして閉じる (⏎)」を押すと結果がクリップボードに入りパネルが自動で閉じます。そのままドキュメントやチャットへ ⌘V で貼り付け完了です。
+            </p>
+          </div>
+        </div>
+
+        <div class="shortcuts-panel">
+          <h3 data-i18n="workflow.shortcutsTitle">主なキーボードショートカット</h3>
+          <div class="shortcuts-grid">
+            <div class="shortcut-row">
+              <span data-i18n="workflow.sc1">どこからでもパネルを表示・クリップボード画像を自動解析</span>
+              <span class="shortcut-keys"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>O</kbd></span>
+            </div>
+            <div class="shortcut-row">
+              <span data-i18n="workflow.sc2">結果をクリップボードにコピーしてパネルを閉じる</span>
+              <span class="shortcut-keys"><kbd>⏎</kbd> / <kbd>⌘</kbd><kbd>⏎</kbd></span>
+            </div>
+            <div class="shortcut-row">
+              <span data-i18n="workflow.sc3">画像ファイルを選択して開く</span>
+              <span class="shortcut-keys"><kbd>⌘</kbd><kbd>O</kbd></span>
+            </div>
+            <div class="shortcut-row">
+              <span data-i18n="workflow.sc4">クリップボードの画像を貼り付けて解析</span>
+              <span class="shortcut-keys"><kbd>⌘</kbd><kbd>V</kbd></span>
+            </div>
+            <div class="shortcut-row">
+              <span data-i18n="workflow.sc5">出力形式を切替（Markdown / HTML / Text）</span>
+              <span class="shortcut-keys"><kbd>⌘</kbd><kbd>1</kbd>–<kbd>3</kbd></span>
+            </div>
+            <div class="shortcut-row">
+              <span data-i18n="workflow.sc6">プレビュー編集の書式適用（太字・斜体・コード）</span>
+              <span class="shortcut-keys"><kbd>⌘</kbd><kbd>B</kbd> <kbd>⌘</kbd><kbd>I</kbd> <kbd>⌘</kbd><kbd>E</kbd></span>
+            </div>
+            <div class="shortcut-row">
+              <span data-i18n="workflow.sc7">設定画面を開く（言語・ショートカット・画面端タブ）</span>
+              <span class="shortcut-keys"><kbd>⌘</kbd><kbd>,</kbd></span>
+            </div>
+            <div class="shortcut-row">
+              <span data-i18n="workflow.sc8">パネルを閉じる</span>
+              <span class="shortcut-keys"><kbd>Esc</kbd></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- プライバシー・安心設計バナー -->
+    <section class="section">
+      <div class="container">
+        <div class="privacy-banner">
+          <div>
+            <span class="privacy-badge" data-i18n="privacy.badge">プライバシー最優先・端末内完結</span>
+            <h2 data-i18n="privacy.heading">機密資料のスクリーンショットも、安心して OCR できます</h2>
+            <p data-i18n="privacy.desc">
+              OCRft は Apple の Vision フレームワークと macOS 標準 API を使用し、文字認識から HTML プレビュー描画までをすべて Mac 内でオフライン実行します。アカウント登録やログインも不要です。
+            </p>
+            <a class="btn" href="./privacy-policy.html" data-i18n="privacy.link">プライバシーポリシーを読む →</a>
+          </div>
+
+          <ul class="privacy-checklist">
+            <li>
+              <svg class="check-dot" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              <span data-i18n="privacy.c1">画像・テキストの外部送信なし</span>
+            </li>
+            <li>
+              <svg class="check-dot" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              <span data-i18n="privacy.c2">テレメトリ・広告・トラッキングなし</span>
+            </li>
+            <li>
+              <svg class="check-dot" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              <span data-i18n="privacy.c3">アクセシビリティ・画面収録権限不要</span>
+            </li>
+            <li>
+              <svg class="check-dot" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              <span data-i18n="privacy.c4">macOS App Sandbox 準拠</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- インストール & 動作環境 -->
+    <section class="section" id="install">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-tag">DOWNLOAD &amp; INSTALL</span>
+          <h2 data-i18n="install.heading">インストールと動作環境</h2>
+          <p data-i18n="install.sub">
+            Homebrew または GitHub Releases からすぐに導入できます。
+          </p>
+        </div>
+
+        <div class="install-grid">
+          <div class="install-card featured">
+            <div>
+              <span class="install-pill" data-i18n="install.recommended">おすすめ</span>
+              <h3 data-i18n="install.brewTitle">Homebrew Cask でインストール</h3>
+              <p data-i18n="install.brewDesc">
+                ターミナルから 1 コマンドでインストール・アップデート管理ができます。
+              </p>
+            </div>
+            <div class="code-snippet">
+              <code>brew install --cask sawarame/tap/ocrft</code>
+              <button type="button" data-copy-text="brew install --cask sawarame/tap/ocrft" data-i18n="common.copy">コピー</button>
+            </div>
+          </div>
+
+          <div class="install-card">
+            <div>
+              <span class="install-pill" data-i18n="install.direct">直接ダウンロード</span>
+              <h3 data-i18n="install.githubTitle">GitHub Releases からダウンロード</h3>
+              <p data-i18n="install.githubDesc">
+                最新の <code>OCRft-vX.Y.Z.zip</code> をダウンロードして解凍し、<code>OCRft.app</code> を <code>/Applications</code> フォルダへ移動してください。
+              </p>
+            </div>
+            <div>
+              <a class="btn btn-primary" href="https://github.com/sawarame/OCRft/releases" target="_blank" rel="noopener noreferrer">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                <span data-i18n="install.githubBtn">GitHub Releases を開く</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div class="specs-card">
+          <div class="specs-grid">
+            <div>
+              <div class="spec-label" data-i18n="specs.osLabel">対応 OS</div>
+              <div class="spec-value">macOS 14.0+</div>
+            </div>
+            <div>
+              <div class="spec-label" data-i18n="specs.archLabel">アーキテクチャ</div>
+              <div class="spec-value" data-i18n="specs.archVal">Apple Silicon / Intel</div>
+            </div>
+            <div>
+              <div class="spec-label" data-i18n="specs.inputLabel">対応画像形式</div>
+              <div class="spec-value">PNG, JPEG, TIFF, WebP, HEIC, GIF, BMP</div>
+            </div>
+            <div>
+              <div class="spec-label" data-i18n="specs.outputLabel">出力形式</div>
+              <div class="spec-value">Markdown / HTML / Text</div>
+            </div>
+            <div>
+              <div class="spec-label" data-i18n="specs.langLabel">対応言語</div>
+              <div class="spec-value">日本語 / EN / 简 / 繁 / 한국어</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- よくある質問（FAQ） -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-tag">FAQ</span>
+          <h2 data-i18n="faq.heading">よくある質問</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>
+              <span data-i18n="faq.q1">アプリを起動しても Dock にアイコンが表示されません</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <div class="faq-answer" data-i18n="faq.a1">
+              OCRft はメニューバー常駐アプリとして設計されているため、Dock にはアイコンが表示されません。画面右上のメニューバーにある OCRft アイコンをクリックするか、グローバルショートカット（既定 ⌥⇧O）で操作してください。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="faq.q2">アクセシビリティ権限や画面収録権限は必要ですか？</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <div class="faq-answer" data-i18n="faq.a2">
+              いいえ、不要です。OCRft は App Sandbox 準拠の範囲で動作し、アクセシビリティ権限や画面収録権限を一切要求しません。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="faq.q3">読み込んだ画像や文字認識の結果は外部サーバーへ送信されますか？</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <div class="faq-answer" data-i18n="faq.a3">
+              いいえ、一切送信されません。Apple Vision を用いた文字認識、構造解析、プレビュー表示まですべてお使いの Mac 端末内でオフライン完結します。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="faq.q4">グローバルショートカットを登録できないと表示されます</span>
+              <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <div class="faq-answer" data-i18n="faq.a4">
+              macOS のシステムショートカットや他の常駐アプリとキーが競合している可能性があります。設定画面（⌘,）から任意の別ショートカットに変更してください。
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <!-- フッター -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="./assets/icon-256.png" alt="OCRft" width="28" height="28">
+        <div>
+          <strong>OCRft</strong>
+          <div class="footer-copy">© 2026 OCRft (sawarame)</div>
+        </div>
+      </div>
+
+      <div class="footer-links">
+        <a href="./privacy-policy.html" data-i18n="footer.privacy">プライバシーポリシー</a>
+        <a href="https://github.com/sawarame/OCRft" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/sawarame/OCRft/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/sawarame/OCRft/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.support">サポート / お問い合わせ</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- スクリーンショット拡大モーダル（ライトボックス） -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="スクリーンショット拡大表示">
+    <div class="lightbox-inner">
+      <button type="button" class="lightbox-close" id="lightboxClose" aria-label="閉じる">×</button>
+      <button type="button" class="lightbox-nav lightbox-prev" id="lightboxPrev" aria-label="前の画像">‹</button>
+      <img id="lightboxImg" src="" alt="">
+      <button type="button" class="lightbox-nav lightbox-next" id="lightboxNext" aria-label="次の画像">›</button>
+    </div>
+  </div>
+
+  <!-- コピー通知トースト -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /**
+     * 画面上の多言語文言定義（日本語・英語）
+     */
+    const I18N = {
+      ja: {
+        metaTitle: "OCRft — 表も構造もそのまま。macOS 向け完全オフライン OCR",
+        metaDesc: "macOS メニューバー常駐・完全オフラインの OCR ユーティリティアプリ「OCRft」。Apple Vision で表・見出し・リスト構造を保ったまま Markdown / HTML / テキストへ変換し、プレビュー上で直接編集・コピーできます。",
+        "nav.features": "主な特長",
+        "nav.screenshots": "画面イメージ",
+        "nav.workflow": "使い方",
+        "nav.install": "インストール",
+        "nav.faq": "FAQ",
+        "nav.download": "入手する",
+        "hero.eyebrow": "macOS メニューバー常駐 · 100% オフライン OCR",
+        "hero.title": "表も構造もそのまま。<br>画像を瞬時に <span class=\"nowrap\"><span class=\"hero-accent\">Markdown</span> へ</span>",
+        "hero.lead": "OCRft は Apple Vision を用いた macOS 向け完全オフライン OCR ユーティリティ。スクリーンショットや画像内の表・見出し・リスト構造を解析し、Markdown / HTML / テキストとしてプレビュー編集・コピーできます。",
+        "hero.ctaInstall": "インストール方法を見る",
+        "hero.metaOs": "macOS 14.0 Sonoma 以降",
+        "hero.metaArch": "Apple Silicon & Intel 対応",
+        "hero.metaLang": "5 言語対応",
+        "common.copy": "コピー",
+        "common.copied": "クリップボードにコピーしました",
+        "demo.label": "出力切替をお試しください",
+        "demo.sampleTable": "表データ",
+        "demo.sampleChecklist": "議事録・リスト",
+        "demo.source": "ソース",
+        "demo.preview": "プレビュー",
+        "demo.copyAndClose": "コピーして閉じる (⏎)",
+        "trust.offlineTitle": "完全オフライン",
+        "trust.offlineSub": "Apple Vision で端末内完結",
+        "trust.privacyTitle": "データ収集ゼロ",
+        "trust.privacySub": "画像・文字を外部送信しない",
+        "trust.permTitle": "特別な権限は不要",
+        "trust.permSub": "App Sandbox 準拠で安心",
+        "trust.langTitle": "5 言語＆OCR連動",
+        "trust.langSub": "日・英・中(簡/繁)・韓",
+        "features.heading": "文字を読むだけで終わらない、実用特化の OCR",
+        "features.sub": "画像からそのままドキュメントへ貼れる品質を目指し、構造解析・プレビュー編集・クイック起動をひとつにまとめました。",
+        "features.f1Title": "表・見出し・リストを自動構造化",
+        "features.f1Desc": "単なるテキスト抽出ではなく、表の行・列配置や見出し、箇条書き・番号付きリスト、段落を自動判別。そのまま貼れる Markdown / HTML / Text へ変換します。",
+        "features.f2Title": "ソース＆プレビュー直接編集",
+        "features.f2Desc": "Markdown / HTML 出力時は等幅のソース編集とレンダリング済みプレビュー編集をワンクリック切替。太字・斜体・見出し・リスト・引用・リンクを直感的に整えて双方向同期します。",
+        "features.f3Title": "作業を止めない 3 つのクイック起動",
+        "features.f3Desc": "グローバルショートカット（既定 ⌥⇧O）、画像ドラッグ時に現れる画面端ドロップタブ、スクショや画像コピーを検知するクリップボード起動タブで即座に解析できます。",
+        "features.f4Title": "バウンディングボックス付き画像確認",
+        "features.f4Desc": "読み込んだ元画像の上に認識ブロックの枠線を重ねて表示。読み取り漏れやテーブル・段落の対応関係をひと目で検証できます。",
+        "features.f5Title": "完全オフライン・プライバシー重視",
+        "features.f5Desc": "OCR 解析からプレビュー描画まで Mac 端末内で完全完結。機密資料や社内スクリーンショットも外部へ一切送信せず、アクセシビリティや画面収録権限も不要です。",
+        "features.f6Title": "5 言語対応・OCR 優先言語を自動連動",
+        "features.f6Desc": "設定画面から再起動なしで UI 言語と Vision OCR の優先認識言語を即座に切り替え。多言語ドキュメントの読み取りもスムーズです。",
+        "gallery.heading": "実際の画面イメージ",
+        "gallery.sub": "macOS に自然に溶け込むメニューバードロワーと、直感的なプレビュー編集・画面端タブの動作をご覧ください。",
+        "gallery.tab0": "1. 表・構造化 OCR",
+        "gallery.tab1": "2. リッチテキスト編集",
+        "gallery.tab2": "3. 3 つのクイック起動",
+        "gallery.tab3": "4. オフライン＆5 言語設定",
+        "gallery.zoom": "クリックして拡大",
+        "workflow.heading": "3 ステップで、元の作業へすぐ戻る",
+        "workflow.sub": "キーボード中心でもマウス中心でも、最短距離で画像をテキスト化できます。",
+        "workflow.s1Title": "画像を渡す・ショートカットで開く",
+        "workflow.s1Desc": "⌥⇧O でクリップボード画像を自動解析、または画像を画面端ドロップタブへドラッグ＆ドロップ。⌘⌃⇧4 のスクショ後も画面端タブを 1 クリックするだけ。",
+        "workflow.s2Title": "形式切替・プレビューで微調整",
+        "workflow.s2Desc": "⌘1〜⌘3 で Markdown / HTML / Text を瞬時に切替。バウンディングボックスと見比べながら、ソースまたはプレビュー上で直感的に編集できます。",
+        "workflow.s3Title": "Enter ひとつでコピーして閉じる",
+        "workflow.s3Desc": "「コピーして閉じる (⏎)」を押すと結果がクリップボードに入りパネルが自動で閉じます。そのままドキュメントやチャットへ ⌘V で貼り付け完了です。",
+        "workflow.shortcutsTitle": "主なキーボードショートカット",
+        "workflow.sc1": "どこからでもパネルを表示・クリップボード画像を自動解析",
+        "workflow.sc2": "結果をクリップボードにコピーしてパネルを閉じる",
+        "workflow.sc3": "画像ファイルを選択して開く",
+        "workflow.sc4": "クリップボードの画像を貼り付けて解析",
+        "workflow.sc5": "出力形式を切替（Markdown / HTML / Text）",
+        "workflow.sc6": "プレビュー編集の書式適用（太字・斜体・コード）",
+        "workflow.sc7": "設定画面を開く（言語・ショートカット・画面端タブ）",
+        "workflow.sc8": "パネルを閉じる",
+        "privacy.badge": "プライバシー最優先・端末内完結",
+        "privacy.heading": "機密資料のスクリーンショットも、安心して OCR できます",
+        "privacy.desc": "OCRft は Apple の Vision フレームワークと macOS 標準 API を使用し、文字認識から HTML プレビュー描画までをすべて Mac 内でオフライン実行します。アカウント登録やログインも不要です。",
+        "privacy.link": "プライバシーポリシーを読む →",
+        "privacy.c1": "画像・テキストの外部送信なし",
+        "privacy.c2": "テレメトリ・広告・トラッキングなし",
+        "privacy.c3": "アクセシビリティ・画面収録権限不要",
+        "privacy.c4": "macOS App Sandbox 準拠",
+        "install.heading": "インストールと動作環境",
+        "install.sub": "Homebrew または GitHub Releases からすぐに導入できます。",
+        "install.recommended": "おすすめ",
+        "install.brewTitle": "Homebrew Cask でインストール",
+        "install.brewDesc": "ターミナルから 1 コマンドでインストール・アップデート管理ができます。",
+        "install.direct": "直接ダウンロード",
+        "install.githubTitle": "GitHub Releases からダウンロード",
+        "install.githubDesc": "最新の OCRft-vX.Y.Z.zip をダウンロードして解凍し、OCRft.app を /Applications フォルダへ移動してください。",
+        "install.githubBtn": "GitHub Releases を開く",
+        "specs.osLabel": "対応 OS",
+        "specs.archLabel": "アーキテクチャ",
+        "specs.archVal": "Apple Silicon / Intel",
+        "specs.inputLabel": "対応画像形式",
+        "specs.outputLabel": "出力形式",
+        "specs.langLabel": "対応言語",
+        "faq.heading": "よくある質問",
+        "faq.q1": "アプリを起動しても Dock にアイコンが表示されません",
+        "faq.a1": "OCRft はメニューバー常駐アプリとして設計されているため、Dock にはアイコンが表示されません。画面右上のメニューバーにある OCRft アイコンをクリックするか、グローバルショートカット（既定 ⌥⇧O）で操作してください。",
+        "faq.q2": "アクセシビリティ権限や画面収録権限は必要ですか？",
+        "faq.a2": "いいえ、不要です。OCRft は App Sandbox 準拠の範囲で動作し、アクセシビリティ権限や画面収録権限を一切要求しません。",
+        "faq.q3": "読み込んだ画像や文字認識の結果は外部サーバーへ送信されますか？",
+        "faq.a3": "いいえ、一切送信されません。Apple Vision を用いた文字認識、構造解析、プレビュー表示まですべてお使いの Mac 端末内でオフライン完結します。",
+        "faq.q4": "グローバルショートカットを登録できないと表示されます",
+        "faq.a4": "macOS のシステムショートカットや他の常駐アプリとキーが競合している可能性があります。設定画面（⌘,）から任意の別ショートカットに変更してください。",
+        "footer.privacy": "プライバシーポリシー",
+        "footer.support": "サポート / お問い合わせ"
+      },
+      en: {
+        metaTitle: "OCRft — Offline macOS OCR for Tables, Markdown & HTML",
+        metaDesc: "A fully offline macOS menu bar OCR utility powered by Apple Vision. Convert screenshots and images into structured Markdown, HTML, or plain text with rich-text preview editing.",
+        "nav.features": "Features",
+        "nav.screenshots": "Screenshots",
+        "nav.workflow": "Workflow",
+        "nav.install": "Install",
+        "nav.faq": "FAQ",
+        "nav.download": "Get OCRft",
+        "hero.eyebrow": "macOS Menu Bar Utility · 100% Offline OCR",
+        "hero.title": "Keep Tables &amp; Structure.<br>Images to <span class=\"hero-accent\">Markdown</span> Instantly",
+        "hero.lead": "OCRft is a fast, fully offline macOS menu bar OCR utility powered by Apple's Vision framework. Turn screenshots and images into clean Markdown, HTML, or plain text—complete with live rich-text preview editing.",
+        "hero.ctaInstall": "Download & Install",
+        "hero.metaOs": "macOS 14.0 Sonoma or later",
+        "hero.metaArch": "Apple Silicon & Intel Universal",
+        "hero.metaLang": "5 Languages",
+        "common.copy": "Copy",
+        "common.copied": "Copied to clipboard",
+        "demo.label": "Try switching output formats",
+        "demo.sampleTable": "Table",
+        "demo.sampleChecklist": "Notes & List",
+        "demo.source": "Source",
+        "demo.preview": "Preview",
+        "demo.copyAndClose": "Copy & Close (⏎)",
+        "trust.offlineTitle": "100% Offline",
+        "trust.offlineSub": "On-device Apple Vision",
+        "trust.privacyTitle": "Zero Data Collection",
+        "trust.privacySub": "No images or text leave your Mac",
+        "trust.permTitle": "No Extra Permissions",
+        "trust.permSub": "Built for App Sandbox",
+        "trust.langTitle": "5 Languages + OCR Sync",
+        "trust.langSub": "EN, JA, ZH (Hans/Hant), KO",
+        "features.heading": "Built for real documents, not just raw text",
+        "features.sub": "Designed to produce paste-ready Markdown and HTML with visual verification, rich-text editing, and frictionless triggers.",
+        "features.f1Title": "Structured OCR for Tables & Docs",
+        "features.f1Desc": "Go beyond raw text extraction. OCRft detects table rows and columns, headings, bulleted/numbered lists, and paragraphs to output clean Markdown, HTML, or plain text.",
+        "features.f2Title": "Source & Rich-Text Preview Editing",
+        "features.f2Desc": "Toggle between monospaced source mode and an interactive rendered preview for Markdown and HTML. Format headings, bold, italic, lists, quotes, and links with two-way sync.",
+        "features.f3Title": "Three Effortless Ways to Trigger",
+        "features.f3Desc": "Use the global shortcut (default ⌥⇧O), drag an image onto the slide-in screen edge drop tab, or click the clipboard launch tab right after taking a screenshot (⌘⌃⇧4).",
+        "features.f4Title": "Visual Bounding-Box Overlay",
+        "features.f4Desc": "Inspect recognized text blocks overlaid directly on your source image to verify accuracy and layout structure at a glance.",
+        "features.f5Title": "100% Offline & Privacy-First",
+        "features.f5Desc": "All OCR analysis and HTML preview rendering stay strictly on your Mac. No cloud uploads, no analytics, and no Accessibility or Screen Recording permissions required.",
+        "features.f6Title": "5 Languages with Auto OCR Priority",
+        "features.f6Desc": "Switch the interface language and Vision OCR recognition priority on the fly without restarting the app.",
+        "gallery.heading": "See OCRft in Action",
+        "gallery.sub": "Explore the native macOS menu bar drawer, interactive preview editor, screen-edge tabs, and multilingual settings.",
+        "gallery.tab0": "1. Structured OCR",
+        "gallery.tab1": "2. Rich-Text Preview",
+        "gallery.tab2": "3. Quick Triggers",
+        "gallery.tab3": "4. Offline & 5 Languages",
+        "gallery.zoom": "Click to zoom",
+        "workflow.heading": "Three steps, back to your flow in seconds",
+        "workflow.sub": "Fast with either keyboard shortcuts or drag-and-drop gestures.",
+        "workflow.s1Title": "Trigger or Drop an Image",
+        "workflow.s1Desc": "Press ⌥⇧O to auto-recognize your latest clipboard image, drag onto the screen edge drop tab, or click the clipboard tab after a screenshot.",
+        "workflow.s2Title": "Switch Format & Refine",
+        "workflow.s2Desc": "Switch between Markdown, HTML, and Text with ⌘1–⌘3. Verify against bounding boxes and tweak formatting in Source or Preview mode.",
+        "workflow.s3Title": "Hit Return to Copy & Close",
+        "workflow.s3Desc": "Press Return to copy the result to your clipboard and dismiss the drawer automatically, ready to paste anywhere with ⌘V.",
+        "workflow.shortcutsTitle": "Key Keyboard Shortcuts",
+        "workflow.sc1": "Open drawer from any app & auto-OCR clipboard image",
+        "workflow.sc2": "Copy result to clipboard and close drawer",
+        "workflow.sc3": "Open image file",
+        "workflow.sc4": "Paste and recognize clipboard image",
+        "workflow.sc5": "Switch output format (Markdown / HTML / Text)",
+        "workflow.sc6": "Format in Preview mode (Bold, Italic, Inline Code)",
+        "workflow.sc7": "Open Settings (Language, Shortcut, Edge Tabs)",
+        "workflow.sc8": "Close drawer",
+        "privacy.badge": "Privacy-First · On-Device Only",
+        "privacy.heading": "Safe for confidential screenshots and internal docs",
+        "privacy.desc": "OCRft runs Vision OCR and local HTML preview rendering entirely offline on your Mac. No sign-in, no servers, and no tracking.",
+        "privacy.link": "Read Privacy Policy →",
+        "privacy.c1": "No images or text ever uploaded",
+        "privacy.c2": "No telemetry, ads, or trackers",
+        "privacy.c3": "No Accessibility or Screen Recording permission",
+        "privacy.c4": "Full macOS App Sandbox compliance",
+        "install.heading": "Install & Requirements",
+        "install.sub": "Install via Homebrew Cask or download directly from GitHub Releases.",
+        "install.recommended": "Recommended",
+        "install.brewTitle": "Install via Homebrew Cask",
+        "install.brewDesc": "Install and keep OCRft up to date with a single terminal command.",
+        "install.direct": "Direct Download",
+        "install.githubTitle": "Download from GitHub Releases",
+        "install.githubDesc": "Download the latest OCRft-vX.Y.Z.zip, unzip it, and drag OCRft.app into your /Applications folder.",
+        "install.githubBtn": "Open GitHub Releases",
+        "specs.osLabel": "Operating System",
+        "specs.archLabel": "Architecture",
+        "specs.archVal": "Apple Silicon & Intel",
+        "specs.inputLabel": "Input Formats",
+        "specs.outputLabel": "Output Formats",
+        "specs.langLabel": "Languages",
+        "faq.heading": "Frequently Asked Questions",
+        "faq.q1": "Why doesn't OCRft appear in the Dock?",
+        "faq.a1": "OCRft is designed as a lightweight menu bar utility (LSUIElement). Click the OCRft icon in the top-right macOS menu bar or press the global shortcut (default ⌥⇧O) to open the panel.",
+        "faq.q2": "Does it require Accessibility or Screen Recording permissions?",
+        "faq.a2": "No. OCRft runs inside the macOS App Sandbox and never asks for Accessibility or Screen Recording permissions.",
+        "faq.q3": "Are my images or recognized text sent to any external server?",
+        "faq.a3": "Never. All OCR recognition, layout analysis, and preview rendering happen 100% offline on your Mac.",
+        "faq.q4": "What if my global shortcut cannot be registered?",
+        "faq.a4": "Another app or macOS system shortcut may already be using that key combination. Open Settings (⌘,) to record a different shortcut.",
+        "footer.privacy": "Privacy Policy",
+        "footer.support": "Support / Issues"
+      }
+    };
+
+    /**
+     * スクリーンショットギャラリーのスライド定義
+     */
+    const GALLERY_SLIDES = [
+      {
+        file: "01_structured_ocr.jpg",
+        alt: {
+          ja: "OCRft 表・見出し・リストを Markdown へ自動構造化する画面イメージ",
+          en: "OCRft structured OCR converting a table image into Markdown"
+        }
+      },
+      {
+        file: "02_rich_preview.jpg",
+        alt: {
+          ja: "OCRft プレビューしながらリッチテキスト直接編集できる画面イメージ",
+          en: "OCRft interactive rich-text preview editor"
+        }
+      },
+      {
+        file: "03_quick_triggers.jpg",
+        alt: {
+          ja: "OCRft グローバルショートカット・画面端ドロップタブ・クリップボード検知タブの画面イメージ",
+          en: "OCRft quick triggers: global shortcut, edge drop tab, and clipboard launch tab"
+        }
+      },
+      {
+        file: "04_offline_settings.jpg",
+        alt: {
+          ja: "OCRft 完全オフライン動作と 5 言語設定画面のイメージ",
+          en: "OCRft offline design and 5-language settings window"
+        }
+      }
+    ];
+
+    /**
+     * インタラクティブデモ用のサンプルデータ定義（言語・サンプル別）
+     */
+    const DEMO_DATA = {
+      ja: {
+        table: {
+          status: "表 1件 (4×3)",
+          sourceHtml: `
+            <div class="bbox-heading">Q4 部門別実績サマリー</div>
+            <table class="bbox-table">
+              <thead>
+                <tr><th>部門</th><th>売上高</th><th>前年比</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>プロダクト開発</td><td>¥14,200万</td><td>+18.4%</td></tr>
+                <tr><td>エンタープライズ</td><td>¥21,850万</td><td>+24.1%</td></tr>
+                <tr><td>グローバル展開</td><td>¥8,640万</td><td>+31.0%</td></tr>
+              </tbody>
+            </table>`,
+          markdownRaw: `## Q4 部門別実績サマリー
+
+| 部門 | 売上高 | 前年比 |
+| --- | --- | --- |
+| プロダクト開発 | ¥14,200万 | +18.4% |
+| エンタープライズ | ¥21,850万 | +24.1% |
+| グローバル展開 | ¥8,640万 | +31.0% |`,
+          htmlRaw: `<h2>Q4 部門別実績サマリー</h2>
+<table>
+  <thead>
+    <tr><th>部門</th><th>売上高</th><th>前年比</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>プロダクト開発</td><td>¥14,200万</td><td>+18.4%</td></tr>
+    <tr><td>エンタープライズ</td><td>¥21,850万</td><td>+24.1%</td></tr>
+    <tr><td>グローバル展開</td><td>¥8,640万</td><td>+31.0%</td></tr>
+  </tbody>
+</table>`,
+          textRaw: `Q4 部門別実績サマリー
+
+部門\t売上高\t前年比
+プロダクト開発\t¥14,200万\t+18.4%
+エンタープライズ\t¥21,850万\t+24.1%
+グローバル展開\t¥8,640万\t+31.0%`,
+          previewHtml: `
+            <div class="preview-render">
+              <h4>Q4 部門別実績サマリー</h4>
+              <table>
+                <thead><tr><th>部門</th><th>売上高</th><th>前年比</th></tr></thead>
+                <tbody>
+                  <tr><td>プロダクト開発</td><td>¥14,200万</td><td>+18.4%</td></tr>
+                  <tr><td>エンタープライズ</td><td>¥21,850万</td><td>+24.1%</td></tr>
+                  <tr><td>グローバル展開</td><td>¥8,640万</td><td>+31.0%</td></tr>
+                </tbody>
+              </table>
+            </div>`
+        },
+        checklist: {
+          status: "テキストブロック: 6",
+          sourceHtml: `
+            <div class="bbox-heading">リリース確認チェックリスト</div>
+            <div class="bbox-list-box">
+              <div class="bbox-line">オフライン OCR で抽出した議事録をそのまま整形してコピーできます。</div>
+              <div class="bbox-line">• Apple Vision による高精度な表・見出し・リスト認識</div>
+              <div class="bbox-line">• 見出し・太字・コード・リンクをツールバーで即編集</div>
+              <div class="bbox-line">• Markdown と HTML のソースへ自動同期</div>
+            </div>`,
+          markdownRaw: `## リリース確認チェックリスト
+
+オフライン OCR で抽出した議事録をそのまま整形してコピーできます。
+
+- Apple Vision による高精度な表・見出し・リスト認識
+- 見出し・太字・コード・リンクをツールバーで即編集
+- \`Markdown\` と \`HTML\` のソースへ自動同期
+
+> すべての解析処理は Mac 端末内で完結し、外部へ送信されません。`,
+          htmlRaw: `<h2>リリース確認チェックリスト</h2>
+<p>オフライン OCR で抽出した議事録をそのまま整形してコピーできます。</p>
+<ul>
+  <li>Apple Vision による高精度な表・見出し・リスト認識</li>
+  <li>見出し・太字・コード・リンクをツールバーで即編集</li>
+  <li><code>Markdown</code> と <code>HTML</code> のソースへ自動同期</li>
+</ul>
+<blockquote>すべての解析処理は Mac 端末内で完結し、外部へ送信されません。</blockquote>`,
+          textRaw: `リリース確認チェックリスト
+
+オフライン OCR で抽出した議事録をそのまま整形してコピーできます。
+・Apple Vision による高精度な表・見出し・リスト認識
+・見出し・太字・コード・リンクをツールバーで即編集
+・Markdown と HTML のソースへ自動同期`,
+          previewHtml: `
+            <div class="preview-render">
+              <h4>リリース確認チェックリスト</h4>
+              <p>オフライン OCR で抽出した議事録をそのまま整形してコピーできます。</p>
+              <ul>
+                <li>Apple Vision による高精度な表・見出し・リスト認識</li>
+                <li>見出し・太字・コード・リンクをツールバーで即編集</li>
+                <li><code>Markdown</code> と <code>HTML</code> のソースへ自動同期</li>
+              </ul>
+              <blockquote>すべての解析処理は Mac 端末内で完結し、外部へ送信されません。</blockquote>
+            </div>`
+        }
+      },
+      en: {
+        table: {
+          status: "1 Table (4×3)",
+          sourceHtml: `
+            <div class="bbox-heading">Q4 Division Revenue Summary</div>
+            <table class="bbox-table">
+              <thead>
+                <tr><th>Division</th><th>Revenue</th><th>YoY</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Product Eng</td><td>$1.42M</td><td>+18.4%</td></tr>
+                <tr><td>Enterprise</td><td>$2.18M</td><td>+24.1%</td></tr>
+                <tr><td>Global Ops</td><td>$0.86M</td><td>+31.0%</td></tr>
+              </tbody>
+            </table>`,
+          markdownRaw: `## Q4 Division Revenue Summary
+
+| Division | Revenue | YoY |
+| --- | --- | --- |
+| Product Eng | $1.42M | +18.4% |
+| Enterprise | $2.18M | +24.1% |
+| Global Ops | $0.86M | +31.0% |`,
+          htmlRaw: `<h2>Q4 Division Revenue Summary</h2>
+<table>
+  <thead>
+    <tr><th>Division</th><th>Revenue</th><th>YoY</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Product Eng</td><td>$1.42M</td><td>+18.4%</td></tr>
+    <tr><td>Enterprise</td><td>$2.18M</td><td>+24.1%</td></tr>
+    <tr><td>Global Ops</td><td>$0.86M</td><td>+31.0%</td></tr>
+  </tbody>
+</table>`,
+          textRaw: `Q4 Division Revenue Summary
+
+Division\tRevenue\tYoY
+Product Eng\t$1.42M\t+18.4%
+Enterprise\t$2.18M\t+24.1%
+Global Ops\t$0.86M\t+31.0%`,
+          previewHtml: `
+            <div class="preview-render">
+              <h4>Q4 Division Revenue Summary</h4>
+              <table>
+                <thead><tr><th>Division</th><th>Revenue</th><th>YoY</th></tr></thead>
+                <tbody>
+                  <tr><td>Product Eng</td><td>$1.42M</td><td>+18.4%</td></tr>
+                  <tr><td>Enterprise</td><td>$2.18M</td><td>+24.1%</td></tr>
+                  <tr><td>Global Ops</td><td>$0.86M</td><td>+31.0%</td></tr>
+                </tbody>
+              </table>
+            </div>`
+        },
+        checklist: {
+          status: "6 Text Blocks",
+          sourceHtml: `
+            <div class="bbox-heading">Release Readiness Checklist</div>
+            <div class="bbox-list-box">
+              <div class="bbox-line">Refine notes extracted by offline OCR directly in preview mode.</div>
+              <div class="bbox-line">• Accurate table, heading, and list detection with Apple Vision</div>
+              <div class="bbox-line">• Format bold, headings, code, and links from the toolbar</div>
+              <div class="bbox-line">• Two-way sync back to clean Markdown and HTML</div>
+            </div>`,
+          markdownRaw: `## Release Readiness Checklist
+
+Refine notes extracted by offline OCR directly in preview mode.
+
+- Accurate table, heading, and list detection with Apple Vision
+- Format bold, headings, code, and links from the toolbar
+- Two-way sync back to clean \`Markdown\` and \`HTML\`
+
+> All OCR processing stays 100% offline on your Mac.`,
+          htmlRaw: `<h2>Release Readiness Checklist</h2>
+<p>Refine notes extracted by offline OCR directly in preview mode.</p>
+<ul>
+  <li>Accurate table, heading, and list detection with Apple Vision</li>
+  <li>Format bold, headings, code, and links from the toolbar</li>
+  <li>Two-way sync back to clean <code>Markdown</code> and <code>HTML</code></li>
+</ul>
+<blockquote>All OCR processing stays 100% offline on your Mac.</blockquote>`,
+          textRaw: `Release Readiness Checklist
+
+Refine notes extracted by offline OCR directly in preview mode.
+- Accurate table, heading, and list detection with Apple Vision
+- Format bold, headings, code, and links from the toolbar
+- Two-way sync back to clean Markdown and HTML`,
+          previewHtml: `
+            <div class="preview-render">
+              <h4>Release Readiness Checklist</h4>
+              <p>Refine notes extracted by offline OCR directly in preview mode.</p>
+              <ul>
+                <li>Accurate table, heading, and list detection with Apple Vision</li>
+                <li>Format bold, headings, code, and links from the toolbar</li>
+                <li>Two-way sync back to clean <code>Markdown</code> and <code>HTML</code></li>
+              </ul>
+              <blockquote>All OCR processing stays 100% offline on your Mac.</blockquote>
+            </div>`
+        }
+      }
+    };
+
+    /** ページ全体のUI状態 */
+    const state = {
+      lang: "ja",
+      sample: "table",
+      format: "markdown",
+      mode: "source",
+      slideIndex: 0,
+      toastTimer: null
+    };
+
+    /**
+     * HTML エスケープを行うヘルパー関数
+     * @param {string} raw - エスケープ対象の文字列
+     * @returns {string} HTML 安全にエスケープされた文字列
+     */
+    function escapeHtml(raw) {
+      return raw
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    /**
+     * トースト通知を一定時間表示する関数
+     * @param {string} message - 表示する通知メッセージ
+     * @returns {void}
+     */
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.add("show");
+      if (state.toastTimer) {
+        clearTimeout(state.toastTimer);
+      }
+      state.toastTimer = setTimeout(() => {
+        toast.classList.remove("show");
+      }, 2200);
+    }
+
+    /**
+     * 指定テキストをクリップボードへコピーして通知を表示する関数
+     * @param {string} text - コピー対象の文字列
+     * @returns {Promise<void>} コピー処理完了を表す Promise
+     */
+    async function copyToClipboard(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (_error) {
+        // Clipboard API が利用できない環境向けのフォールバック
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      }
+      showToast(I18N[state.lang]["common.copied"]);
+    }
+
+    /**
+     * 現在のデモ状態で出力すべき生テキストを取得する関数
+     * @returns {string} クリップボードコピー用の生テキスト
+     */
+    function getCurrentDemoRawText() {
+      const item = DEMO_DATA[state.lang][state.sample];
+      if (state.format === "html") return item.htmlRaw;
+      if (state.format === "text") return item.textRaw;
+      return item.markdownRaw;
+    }
+
+    /**
+     * デモの Markdown / HTML ソースコードへ簡易シンタックス装飾を施す関数
+     * @param {string} raw - 生のソース文字列
+     * @param {string} format - 出力フォーマット（"markdown" | "html" | "text"）
+     * @returns {string} 装飾済み HTML 文字列
+     */
+    function formatDemoSourceHtml(raw, format) {
+      const escaped = escapeHtml(raw);
+      if (format === "markdown") {
+        return escaped
+          .replace(/^(## .+)$/gm, '<span class="tok-head">$1</span>')
+          .replace(/^(\| ---.*\|)$/gm, '<span class="tok-muted">$1</span>');
+      }
+      if (format === "html") {
+        return escaped.replace(/(&lt;\/?[a-zA-Z0-9]+&gt;)/g, '<span class="tok-tag">$1</span>');
+      }
+      return escaped;
+    }
+
+    /**
+     * インタラクティブ OCRft ドロワーデモを再描画する関数
+     * @returns {void}
+     */
+    function renderDemo() {
+      const item = DEMO_DATA[state.lang][state.sample];
+      const sourceEl = document.getElementById("demoSourcePreview");
+      const outputEl = document.getElementById("demoOutput");
+      const statusEl = document.getElementById("demoStatus");
+      const formatLabelEl = document.getElementById("demoFormatLabel");
+      const toolbarEl = document.getElementById("demoRichToolbar");
+      const previewBtn = document.querySelector('.mode-btn[data-mode="preview"]');
+
+      // Text 形式ではプレビュー切替を無効化してソース表示へ戻す
+      const isText = state.format === "text";
+      if (isText && state.mode === "preview") {
+        state.mode = "source";
+      }
+      previewBtn.disabled = isText;
+
+      sourceEl.innerHTML = item.sourceHtml;
+      statusEl.textContent = item.status;
+
+      const labelMap = { markdown: "Markdown", html: "HTML", text: "Text" };
+      formatLabelEl.textContent = labelMap[state.format];
+
+      document.querySelectorAll(".demo-sample-btn").forEach((btn) => {
+        const active = btn.dataset.sample === state.sample;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", String(active));
+      });
+
+      document.querySelectorAll(".seg-btn").forEach((btn) => {
+        const active = btn.dataset.format === state.format;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", String(active));
+      });
+
+      document.querySelectorAll(".mode-btn").forEach((btn) => {
+        const active = btn.dataset.mode === state.mode;
+        btn.classList.toggle("active", active);
+      });
+
+      if (state.mode === "preview" && !isText) {
+        toolbarEl.hidden = false;
+        outputEl.innerHTML = item.previewHtml;
+      } else {
+        toolbarEl.hidden = true;
+        const raw = getCurrentDemoRawText();
+        outputEl.innerHTML = `<pre class="editor-code">${formatDemoSourceHtml(raw, state.format)}</pre>`;
+      }
+    }
+
+    /**
+     * スクリーンショットギャラリーとライトボックスの表示を更新する関数
+     * @param {number} index - 表示するスライドのインデックス（0〜3）
+     * @returns {void}
+     */
+    function renderGallery(index) {
+      const total = GALLERY_SLIDES.length;
+      state.slideIndex = ((index % total) + total) % total;
+      const slide = GALLERY_SLIDES[state.slideIndex];
+      const imgPath = `./assets/screenshots/${state.lang}/${slide.file}`;
+      const altText = slide.alt[state.lang];
+
+      const mainImg = document.getElementById("galleryMainImg");
+      mainImg.src = imgPath;
+      mainImg.alt = altText;
+
+      const lightboxImg = document.getElementById("lightboxImg");
+      if (document.getElementById("lightbox").classList.contains("open")) {
+        lightboxImg.src = imgPath;
+        lightboxImg.alt = altText;
+      }
+
+      // サムネイルの言語画像と選択状態を同期
+      document.querySelectorAll("[data-thumb-index]").forEach((img) => {
+        const idx = Number(img.dataset.thumbIndex);
+        img.src = `./assets/screenshots/${state.lang}/${GALLERY_SLIDES[idx].file}`;
+      });
+
+      document.querySelectorAll(".gallery-tab").forEach((tab) => {
+        const active = Number(tab.dataset.slide) === state.slideIndex;
+        tab.classList.toggle("active", active);
+        tab.setAttribute("aria-selected", String(active));
+      });
+
+      document.querySelectorAll(".gallery-thumb").forEach((thumb) => {
+        thumb.classList.toggle("active", Number(thumb.dataset.slide) === state.slideIndex);
+      });
+    }
+
+    /**
+     * ページの表示言語を切り替えて DOM 全体へ反映する関数
+     * @param {string} lang - 切り替える言語コード（"ja" | "en"）
+     * @param {boolean} persist - ローカルストレージへ設定を保存するか
+     * @returns {void}
+     */
+    function applyLanguage(lang, persist = true) {
+      state.lang = lang === "en" ? "en" : "ja";
+      const dict = I18N[state.lang];
+
+      document.documentElement.lang = state.lang;
+      document.title = dict.metaTitle;
+
+      const descMeta = document.querySelector('meta[name="description"]');
+      if (descMeta) {
+        descMeta.setAttribute("content", dict.metaDesc);
+      }
+
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.dataset.i18n;
+        if (dict[key] !== undefined) {
+          el.textContent = dict[key];
+        }
+      });
+
+      document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+        const key = el.dataset.i18nHtml;
+        if (dict[key] !== undefined) {
+          el.innerHTML = dict[key];
+        }
+      });
+
+      document.querySelectorAll("[data-lang-select]").forEach((btn) => {
+        const active = btn.dataset.langSelect === state.lang;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      });
+
+      if (persist) {
+        try {
+          localStorage.setItem("ocrft-site-lang", state.lang);
+        } catch (_error) {
+          // プライベートブラウジング等で保存できない場合は無視する
+        }
+      }
+
+      renderDemo();
+      renderGallery(state.slideIndex);
+    }
+
+    /**
+     * ライト・ダークテーマを手動切替する関数
+     * @returns {void}
+     */
+    function toggleTheme() {
+      const root = document.documentElement;
+      const current = root.getAttribute("data-theme");
+      const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const effectiveDark = current ? current === "dark" : systemDark;
+      const nextTheme = effectiveDark ? "light" : "dark";
+      root.setAttribute("data-theme", nextTheme);
+      try {
+        localStorage.setItem("ocrft-site-theme", nextTheme);
+      } catch (_error) {
+        // ストレージ制限時は無視する
+      }
+    }
+
+    /**
+     * ライトボックスを開く関数
+     * @returns {void}
+     */
+    function openLightbox() {
+      const lightbox = document.getElementById("lightbox");
+      const slide = GALLERY_SLIDES[state.slideIndex];
+      const lightboxImg = document.getElementById("lightboxImg");
+      lightboxImg.src = `./assets/screenshots/${state.lang}/${slide.file}`;
+      lightboxImg.alt = slide.alt[state.lang];
+      lightbox.classList.add("open");
+      document.body.style.overflow = "hidden";
+    }
+
+    /**
+     * ライトボックスを閉じる関数
+     * @returns {void}
+     */
+    function closeLightbox() {
+      const lightbox = document.getElementById("lightbox");
+      lightbox.classList.remove("open");
+      document.body.style.overflow = "";
+    }
+
+    /**
+     * 初期イベント登録と初回レンダリングを行う初期化関数
+     * @returns {void}
+     */
+    function initPage() {
+      // 保存済みテーマの復元
+      try {
+        const savedTheme = localStorage.getItem("ocrft-site-theme");
+        if (savedTheme === "light" || savedTheme === "dark") {
+          document.documentElement.setAttribute("data-theme", savedTheme);
+        }
+      } catch (_error) {
+        // ストレージ参照不可時はシステム設定へフォールバック
+      }
+
+      // 初期言語の決定（URL パラメータ > 保存済み設定 > デフォルト日本語）
+      const params = new URLSearchParams(window.location.search);
+      const urlLang = params.get("lang");
+      let initialLang = "ja";
+      if (urlLang === "en" || urlLang === "ja") {
+        initialLang = urlLang;
+      } else {
+        try {
+          const savedLang = localStorage.getItem("ocrft-site-lang");
+          if (savedLang === "en" || savedLang === "ja") {
+            initialLang = savedLang;
+          }
+        } catch (_error) {
+          // 無視
+        }
+      }
+
+      // 言語切替ボタン
+      document.querySelectorAll("[data-lang-select]").forEach((btn) => {
+        btn.addEventListener("click", () => applyLanguage(btn.dataset.langSelect, true));
+      });
+
+      // テーマ切替ボタン
+      document.getElementById("themeToggle").addEventListener("click", toggleTheme);
+
+      // コマンド等のコピーボタン
+      document.querySelectorAll("[data-copy-text]").forEach((btn) => {
+        btn.addEventListener("click", () => copyToClipboard(btn.dataset.copyText));
+      });
+
+      // インタラクティブデモの各種ボタン
+      document.querySelectorAll(".demo-sample-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.sample = btn.dataset.sample;
+          renderDemo();
+        });
+      });
+
+      document.querySelectorAll(".seg-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.format = btn.dataset.format;
+          renderDemo();
+        });
+      });
+
+      document.querySelectorAll(".mode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (btn.disabled) return;
+          state.mode = btn.dataset.mode;
+          renderDemo();
+        });
+      });
+
+      document.getElementById("demoCopyBtn").addEventListener("click", () => {
+        copyToClipboard(getCurrentDemoRawText());
+      });
+
+      // ギャラリータブおよびサムネイル
+      document.querySelectorAll("[data-slide]").forEach((btn) => {
+        btn.addEventListener("click", () => renderGallery(Number(btn.dataset.slide)));
+      });
+
+      // ライトボックス操作
+      const stage = document.getElementById("galleryStage");
+      stage.addEventListener("click", openLightbox);
+      stage.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openLightbox();
+        }
+      });
+
+      document.getElementById("lightboxClose").addEventListener("click", closeLightbox);
+      document.getElementById("lightboxPrev").addEventListener("click", () => renderGallery(state.slideIndex - 1));
+      document.getElementById("lightboxNext").addEventListener("click", () => renderGallery(state.slideIndex + 1));
+      document.getElementById("lightbox").addEventListener("click", (event) => {
+        if (event.target.id === "lightbox") {
+          closeLightbox();
+        }
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (!document.getElementById("lightbox").classList.contains("open")) return;
+        if (event.key === "Escape") closeLightbox();
+        if (event.key === "ArrowLeft") renderGallery(state.slideIndex - 1);
+        if (event.key === "ArrowRight") renderGallery(state.slideIndex + 1);
+      });
+
+      applyLanguage(initialLang, false);
+    }
+
+    initPage();
+  </script>
 </body>
 </html>
