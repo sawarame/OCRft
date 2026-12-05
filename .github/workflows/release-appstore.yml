@@ -1,4 +1,4 @@
-name: Release Mac App Store
+name: Release (App Store & Homebrew)
 
 on:
   push:
@@ -10,8 +10,17 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      target:
+        description: 'リリース対象（both: 両方 / appstore: Mac App Store のみ / homebrew: Homebrew のみ）'
+        required: false
+        default: both
+        type: choice
+        options:
+          - both
+          - appstore
+          - homebrew
       dry_run:
-        description: 'タグ作成と App Store Connect アップロードをスキップし、アーカイブ検証のみ実行する'
+        description: 'タグ作成・外部公開（App Store / GitHub Release / Homebrew Tap）をスキップし、ビルドと検証のみ実行する'
         required: false
         default: false
         type: boolean
@@ -27,6 +36,8 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       tag_name: ${{ steps.resolve.outputs.tag_name }}
       dry_run: ${{ steps.resolve.outputs.dry_run }}
+      run_appstore: ${{ steps.resolve.outputs.run_appstore }}
+      run_homebrew: ${{ steps.resolve.outputs.run_homebrew }}
       checkout_ref: ${{ steps.resolve.outputs.checkout_ref }}
       target_sha: ${{ steps.resolve.outputs.target_sha }}
     steps:
@@ -61,9 +72,24 @@ jobs:
           TAG_NAME="v${FILE_VERSION}"
           SHOULD_CREATE_TAG="false"
           DRY_RUN="false"
+          TARGET="both"
 
-          if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
-            DRY_RUN="true"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            if [ "${{ inputs.dry_run }}" = "true" ]; then
+              DRY_RUN="true"
+            fi
+            if [ -n "${{ inputs.target }}" ]; then
+              TARGET="${{ inputs.target }}"
+            fi
+          fi
+
+          RUN_APPSTORE="false"
+          RUN_HOMEBREW="false"
+          if [ "${TARGET}" = "both" ] || [ "${TARGET}" = "appstore" ]; then
+            RUN_APPSTORE="true"
+          fi
+          if [ "${TARGET}" = "both" ] || [ "${TARGET}" = "homebrew" ]; then
+            RUN_HOMEBREW="true"
           fi
 
           if [ "${EVENT_NAME}" = "push" ] && [[ "${REF}" == refs/tags/* ]]; then
@@ -82,7 +108,7 @@ jobs:
           elif [ "${DRY_RUN}" = "true" ]; then
             # ドライラン時はタグ作成をスキップし、現在のコミット SHA を対象にする
             CHECKOUT_REF="${TARGET_SHA}"
-            echo "dry_run=true のためタグ作成と App Store Connect アップロードをスキップします。"
+            echo "dry_run=true のためタグ作成と外部公開処理をスキップします。"
           else
             # main ブランチへの VERSION 更新 push または通常 workflow_dispatch
             if git rev-parse -q --verify "refs/tags/${TAG_NAME}" >/dev/null 2>&1; then
@@ -100,6 +126,8 @@ jobs:
           echo "version=${TARGET_VERSION}" >> "${GITHUB_OUTPUT}"
           echo "tag_name=${TAG_NAME}" >> "${GITHUB_OUTPUT}"
           echo "dry_run=${DRY_RUN}" >> "${GITHUB_OUTPUT}"
+          echo "run_appstore=${RUN_APPSTORE}" >> "${GITHUB_OUTPUT}"
+          echo "run_homebrew=${RUN_HOMEBREW}" >> "${GITHUB_OUTPUT}"
           echo "should_create_tag=${SHOULD_CREATE_TAG}" >> "${GITHUB_OUTPUT}"
           echo "checkout_ref=${CHECKOUT_REF}" >> "${GITHUB_OUTPUT}"
           echo "target_sha=${TARGET_SHA}" >> "${GITHUB_OUTPUT}"
@@ -126,9 +154,10 @@ jobs:
           git tag -a "${TAG_NAME}" -m "Release ${TAG_NAME}"
           git push origin "refs/tags/${TAG_NAME}"
 
-  release:
+  release-appstore:
     name: Archive, Verify, and Upload to App Store Connect
     needs: prepare
+    if: needs.prepare.outputs.run_appstore == 'true'
     runs-on: macos-15
     concurrency:
       group: release-appstore-${{ needs.prepare.outputs.tag_name }}
@@ -286,5 +315,356 @@ jobs:
               echo "- **モード**: ドライラン（アーカイブ・メタデータ検証のみ完了、アップロードはスキップ）"
             else
               echo "- **モード**: 本番アップロード（Cloud Signing ＆ App Store Connect アップロード完了）"
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  release-homebrew:
+    name: Build, Notarize, and Publish Homebrew Release
+    needs: prepare
+    if: needs.prepare.outputs.run_homebrew == 'true'
+    runs-on: macos-15
+    concurrency:
+      group: release-homebrew-${{ needs.prepare.outputs.tag_name }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
+          fetch-depth: 0
+
+      - name: Validate required Homebrew release secrets
+        if: needs.prepare.outputs.dry_run != 'true'
+        env:
+          MACOS_CERT_BASE64: ${{ secrets.MACOS_CERT_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          for var in MACOS_CERT_BASE64 MACOS_CERT_PASSWORD MACOS_SIGN_IDENTITY APP_STORE_CONNECT_API_KEY_BASE64 APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID HOMEBREW_TAP_TOKEN; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::必須の GitHub Secret (${var}) が設定されていません。docs/appstore-release-setup.md を参照して登録してください。"
+              exit 1
+            fi
+          done
+
+      - name: Import Developer ID certificate
+        if: needs.prepare.outputs.dry_run != 'true'
+        env:
+          MACOS_CERT_BASE64: ${{ secrets.MACOS_CERT_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="${RUNNER_TEMP}/app-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          CERT_PATH="${RUNNER_TEMP}/cert.p12"
+          trap 'rm -f "${CERT_PATH}"' EXIT
+
+          # Base64 化された .p12 証明書を一時ファイルへ復元する
+          printf '%s' "${MACOS_CERT_BASE64}" | tr -d '[:space:]' | base64 --decode > "${CERT_PATH}"
+
+          # ビルド・署名用の一時キーチェーンを作成して証明書をインポートする
+          security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+          security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security import "${CERT_PATH}" -P "${MACOS_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+          security list-keychain -d user -s "${KEYCHAIN_PATH}" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security find-identity -v -p codesigning "${KEYCHAIN_PATH}"
+
+      - name: Build Universal Binary .app bundle
+        env:
+          MARKETING_VERSION: ${{ needs.prepare.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          ARCHIVE_PATH="${RUNNER_TEMP}/OCRft-homebrew.xcarchive"
+          DIST_DIR="${RUNNER_TEMP}/homebrew-dist"
+          rm -rf "${ARCHIVE_PATH}" "${DIST_DIR}"
+          mkdir -p "${DIST_DIR}"
+
+          # Universal Binary (arm64 + x86_64) のアーカイブを作成し、配布用 .app を取り出す
+          xcodebuild archive \
+            -project OCRft.xcodeproj \
+            -scheme OCRft \
+            -configuration Release \
+            -archivePath "${ARCHIVE_PATH}" \
+            -destination 'generic/platform=macOS' \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="${MARKETING_VERSION}" \
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="MATQ8H79M5"
+
+          ditto "${ARCHIVE_PATH}/Products/Applications/OCRft.app" "${DIST_DIR}/OCRft.app"
+
+      - name: Sign .app with Developer ID Application certificate
+        if: needs.prepare.outputs.dry_run != 'true'
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          APP_PATH="${RUNNER_TEMP}/homebrew-dist/OCRft.app"
+
+          # Developer ID 証明書 + Hardened Runtime + タイムスタンプ + Entitlements で署名する
+          codesign \
+            --force \
+            --options runtime \
+            --timestamp \
+            --entitlements OCRft/OCRft.entitlements \
+            --sign "${MACOS_SIGN_IDENTITY}" \
+            "${APP_PATH}"
+
+          codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+
+      - name: Verify bundle metadata, architectures, and entitlements
+        env:
+          EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+          EXPECTED_BUILD_NUMBER: ${{ github.run_number }}
+          DRY_RUN: ${{ needs.prepare.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          APP_PATH="${RUNNER_TEMP}/homebrew-dist/OCRft.app"
+          INFO_PLIST="${APP_PATH}/Contents/Info.plist"
+          BINARY_PATH="${APP_PATH}/Contents/MacOS/OCRft"
+
+          if [ ! -d "${APP_PATH}" ] || [ ! -f "${INFO_PLIST}" ] || [ ! -f "${BINARY_PATH}" ]; then
+            echo "::error::OCRft.app バンドルまたは実行ファイルが見つかりません。"
+            exit 1
+          fi
+
+          ACTUAL_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${INFO_PLIST}")"
+          ACTUAL_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "${INFO_PLIST}")"
+          ACTUAL_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${INFO_PLIST}")"
+
+          echo "Bundle ID: ${ACTUAL_BUNDLE_ID}"
+          echo "Version: ${ACTUAL_VERSION} (build ${ACTUAL_BUILD})"
+
+          if [ "${ACTUAL_VERSION}" != "${EXPECTED_VERSION}" ]; then
+            echo "::error::CFBundleShortVersionString (${ACTUAL_VERSION}) が期待値 (${EXPECTED_VERSION}) と一致しません。"
+            exit 1
+          fi
+          if [ "${ACTUAL_BUILD}" != "${EXPECTED_BUILD_NUMBER}" ]; then
+            echo "::error::CFBundleVersion (${ACTUAL_BUILD}) が期待値 (${EXPECTED_BUILD_NUMBER}) と一致しません。"
+            exit 1
+          fi
+          if [ "${ACTUAL_BUNDLE_ID}" != "com.sawarame.OCRft" ]; then
+            echo "::error::CFBundleIdentifier (${ACTUAL_BUNDLE_ID}) が期待値 (com.sawarame.OCRft) と一致しません。"
+            exit 1
+          fi
+
+          ARCHS="$(lipo -archs "${BINARY_PATH}")"
+          echo "Built architectures: ${ARCHS}"
+          if [[ "${ARCHS}" != *"arm64"* ]] || [[ "${ARCHS}" != *"x86_64"* ]]; then
+            echo "::error::Universal Binary (arm64 + x86_64) の生成確認に失敗しました (${ARCHS})。"
+            exit 1
+          fi
+
+          ENTITLEMENTS_XML="$(codesign -d --entitlements - --xml "${APP_PATH}" 2>/dev/null)"
+          ENTITLEMENTS_XML="${ENTITLEMENTS_XML}" python3 -c '
+          import os, plistlib, sys
+
+          raw = os.environ.get("ENTITLEMENTS_XML", "").encode("utf-8")
+          if not raw.strip():
+              print("::error::codesign から Entitlements を取得できませんでした。", file=sys.stderr)
+              sys.exit(1)
+
+          entitlements = plistlib.loads(raw)
+          if entitlements.get("com.apple.security.app-sandbox") is not True:
+              print("::error::com.apple.security.app-sandbox が true ではありません。", file=sys.stderr)
+              sys.exit(1)
+          print("Verified entitlements:", sorted(entitlements.keys()))
+          '
+
+          if [ "${DRY_RUN}" != "true" ]; then
+            SIGN_INFO="$(codesign -dv --verbose=4 "${APP_PATH}" 2>&1)"
+            echo "${SIGN_INFO}"
+            if [[ "${SIGN_INFO}" != *"runtime"* ]]; then
+              echo "::error::Hardened Runtime が有効になっていません。"
+              exit 1
+            fi
+          fi
+
+      - name: Notarize, staple, and package release ZIP
+        id: package
+        if: needs.prepare.outputs.dry_run != 'true'
+        env:
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          TAG_NAME="${{ needs.prepare.outputs.tag_name }}"
+          APP_PATH="${RUNNER_TEMP}/homebrew-dist/OCRft.app"
+          NOTARIZE_ZIP="${RUNNER_TEMP}/homebrew-dist/OCRft-notarize.zip"
+          FINAL_ZIP="${RUNNER_TEMP}/homebrew-dist/OCRft-${TAG_NAME}.zip"
+          KEY_PATH="${RUNNER_TEMP}/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
+          trap 'rm -f "${KEY_PATH}" "${NOTARIZE_ZIP}"' EXIT
+
+          # Base64 化された App Store Connect API Key (.p8) を復元して権限を制限する
+          printf '%s' "${APP_STORE_CONNECT_API_KEY_BASE64}" | tr -d '[:space:]' | base64 --decode > "${KEY_PATH}"
+          chmod 600 "${KEY_PATH}"
+
+          NOTARY_AUTH_ARGS=(
+            --key "${KEY_PATH}"
+            --key-id "${APP_STORE_CONNECT_KEY_ID}"
+            --issuer "${APP_STORE_CONNECT_ISSUER_ID}"
+          )
+
+          # 公証提出用の一時 ZIP を作成して Apple 公証サーバーへ提出する
+          ditto -c -k --keepParent "${APP_PATH}" "${NOTARIZE_ZIP}"
+
+          set +e
+          SUBMIT_JSON="$(xcrun notarytool submit "${NOTARIZE_ZIP}" "${NOTARY_AUTH_ARGS[@]}" --wait --output-format json)"
+          SUBMIT_EXIT=$?
+          set -e
+          echo "${SUBMIT_JSON}"
+
+          PARSED_RESULT="$(SUBMIT_JSON="${SUBMIT_JSON}" python3 -c 'import json, os; d = json.loads(os.environ.get("SUBMIT_JSON") or "{}"); print(d.get("status", "")); print(d.get("id", ""))')"
+          NOTARY_STATUS="$(printf '%s\n' "${PARSED_RESULT}" | sed -n '1p')"
+          SUBMISSION_ID="$(printf '%s\n' "${PARSED_RESULT}" | sed -n '2p')"
+
+          if [ "${SUBMIT_EXIT}" -ne 0 ] || [ "${NOTARY_STATUS}" != "Accepted" ]; then
+            echo "::error::OCRft.app の Apple 公証に失敗しました (status=${NOTARY_STATUS:-unknown}, id=${SUBMISSION_ID:-unknown})。"
+            if [ -n "${SUBMISSION_ID}" ]; then
+              xcrun notarytool log "${SUBMISSION_ID}" "${NOTARY_AUTH_ARGS[@]}" || true
+            fi
+            exit 1
+          fi
+
+          # チケット反映遅延に備えてリトライしながら Staple と検証を実行する
+          STAPLED="false"
+          for attempt in 1 2 3 4 5; do
+            if xcrun stapler staple "${APP_PATH}"; then
+              STAPLED="true"
+              break
+            fi
+            echo "stapler staple のリトライを待機しています (${attempt}/5)..."
+            sleep 10
+          done
+          if [ "${STAPLED}" != "true" ]; then
+            echo "::error::公証チケットの添付 (stapler staple) に失敗しました。"
+            exit 1
+          fi
+
+          xcrun stapler validate "${APP_PATH}"
+          spctl -a -vvv -t exec "${APP_PATH}"
+
+          # 公証チケット添付済みの最終配布 ZIP と SHA256 を生成する
+          ditto -c -k --keepParent "${APP_PATH}" "${FINAL_ZIP}"
+          SHA256="$(shasum -a 256 "${FINAL_ZIP}" | awk '{print $1}')"
+          echo "Release ZIP SHA256: ${SHA256}"
+          echo "sha256=${SHA256}" >> "${GITHUB_OUTPUT}"
+
+      - name: Publish or update GitHub Release
+        if: needs.prepare.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG_NAME="${{ needs.prepare.outputs.tag_name }}"
+          ZIP_PATH="${RUNNER_TEMP}/homebrew-dist/OCRft-${TAG_NAME}.zip"
+
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" "${ZIP_PATH}" --clobber
+          else
+            gh release create "${TAG_NAME}" "${ZIP_PATH}" \
+              --verify-tag \
+              --title "OCRft ${TAG_NAME}" \
+              --generate-notes
+          fi
+
+      - name: Update Homebrew Tap Cask
+        if: needs.prepare.outputs.dry_run != 'true'
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_OWNER: ${{ github.repository_owner }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          TAP_DIR="${RUNNER_TEMP}/homebrew-tap"
+          rm -rf "${TAP_DIR}"
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP_OWNER}/homebrew-tap.git" "${TAP_DIR}"
+          cd "${TAP_DIR}"
+
+          CASK_FILE="Casks/ocrft.rb"
+          if [ ! -f "${CASK_FILE}" ]; then
+            echo "::error::${TAP_OWNER}/homebrew-tap に ${CASK_FILE} が見つかりません。"
+            exit 1
+          fi
+
+          # Cask 定義の version と sha256 を新しいリリース情報で更新する
+          python3 -c '
+          import os, re
+
+          cask_path = "Casks/ocrft.rb"
+          version = os.environ["VERSION"]
+          sha256 = os.environ["SHA256"]
+          q = chr(34)
+
+          with open(cask_path, "r", encoding="utf-8") as f:
+              content = f.read()
+
+          updated, ver_count = re.subn(
+              r"^(\s*version\s+)" + q + r"[^" + q + r"]*" + q,
+              rf"\g<1>{q}{version}{q}",
+              content,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          if ver_count != 1:
+              raise RuntimeError("Casks/ocrft.rb 内の version 行を更新できませんでした")
+
+          updated, sha_count = re.subn(
+              r"^(\s*sha256\s+)(?::no_check|" + q + r"[^" + q + r"]*" + q + r")",
+              rf"\g<1>{q}{sha256}{q}",
+              updated,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          if sha_count != 1:
+              raise RuntimeError("Casks/ocrft.rb 内の sha256 行を更新できませんでした")
+
+          with open(cask_path, "w", encoding="utf-8") as f:
+              f.write(updated)
+          '
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${CASK_FILE}"
+          if ! git diff --cached --quiet; then
+            git commit -m "ocrft ${VERSION} へ更新"
+            git push origin HEAD
+          else
+            echo "Casks/ocrft.rb に変更はありませんでした。"
+          fi
+
+      - name: Clean up temporary keychain
+        if: always()
+        run: security delete-keychain "${RUNNER_TEMP}/app-signing.keychain-db" || true
+
+      - name: Write workflow summary
+        run: |
+          set -euo pipefail
+          {
+            echo "## Homebrew / GitHub Release ビルド結果"
+            echo ""
+            echo "- **バージョン**: \`${{ needs.prepare.outputs.version }}\`"
+            echo "- **ビルド番号**: \`${{ github.run_number }}\`"
+            echo "- **タグ**: \`${{ needs.prepare.outputs.tag_name }}\`"
+            if [ "${{ needs.prepare.outputs.dry_run }}" = "true" ]; then
+              echo "- **モード**: ドライラン（ビルド・メタデータ検証のみ完了、署名・公証・公開はスキップ）"
+            else
+              echo "- **モード**: 本番公開（Developer ID 署名・Apple 公証・GitHub Release 公開・Homebrew Tap 更新完了）"
+              echo "- **配布ファイル**: \`OCRft-${{ needs.prepare.outputs.tag_name }}.zip\`"
+              echo "- **SHA256**: \`${{ steps.package.outputs.sha256 }}\`"
+              echo "- **インストールコマンド**: \`brew install --cask sawarame/tap/ocrft\`"
             fi
           } >> "${GITHUB_STEP_SUMMARY}"

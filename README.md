@@ -27,6 +27,21 @@ Apple の Vision フレームワークを用いて端末内で画像を解析し
 
 ---
 
+## インストール
+
+### Homebrew（おすすめ）
+
+```bash
+brew install --cask sawarame/tap/ocrft
+```
+
+### GitHub Releases から直接ダウンロード
+
+1. [GitHub Releases](https://github.com/sawarame/OCRft/releases) から最新の `OCRft-vX.Y.Z.zip` をダウンロードします。
+2. 解凍して `OCRft.app` を `/Applications` フォルダへ移動します。
+
+---
+
 ## 動作環境・対応形式
 
 | 項目 | 内容 |
@@ -118,7 +133,7 @@ For bug reports, questions, or feature requests, please open an issue on GitHub 
 ## 開発者向け情報
 
 - **変更履歴**: [CHANGELOG.md](CHANGELOG.md)
-- **Mac App Store リリース手順**: [docs/appstore-release-setup.md](docs/appstore-release-setup.md)
+- **Mac App Store / Homebrew リリース手順**: [docs/appstore-release-setup.md](docs/appstore-release-setup.md)
 - **テスト実行**:
   ```bash
   swift test

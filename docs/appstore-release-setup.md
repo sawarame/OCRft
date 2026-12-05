@@ -1,9 +1,12 @@
-# OCRft Mac App Store 公開セットアップ手順（Cloud Signing 方式）
+# OCRft リリース公開セットアップ手順（Mac App Store & Homebrew）
 
-このドキュメントでは、GitHub Actions（`.github/workflows/release-appstore.yml`）から **App Store Connect API Key のみ（Cloud Signing）** を用いて `OCRft` をビルド・自動署名し、App Store Connect（TestFlight / 審査提出用）へアップロードするための事前準備と運用手順をまとめています。
+このドキュメントでは、GitHub Actions（`.github/workflows/release-appstore.yml`）から以下の 2 つの配信経路へ `OCRft` を自動公開するための事前準備と運用手順をまとめています。
 
-> **Cloud Signing 方式の特徴**
-> `.p12` 証明書やプロビジョニングプロファイルを手動発行して GitHub Secrets で管理する必要はありません。App Store Connect API Key（`.p8`）の 3 点セットだけで、`xcodebuild -exportArchive` 実行時に Apple 側管理の配布証明書を使って自動署名・アップロードまで完結します。
+1. **Mac App Store（Cloud Signing 方式）**: **App Store Connect API Key のみ** でビルド・自動署名し、App Store Connect（TestFlight / 審査提出用）へアップロード
+2. **Homebrew（GitHub Releases + `sawarame/homebrew-tap`）**: **Developer ID Application 証明書** で署名し、Apple 公証（Notarization）＆ Staple 済みの ZIP を GitHub Release へ公開し、`sawarame/homebrew-tap` の `Casks/ocrft.rb` を自動更新
+
+> **ワークフローファイル名について**
+> App Store Connect のビルド番号（`CFBundleVersion`）に `${{ github.run_number }}` を使用しているため、連番を維持する目的でワークフローファイル名は `.github/workflows/release-appstore.yml` のまま運用します。
 
 ---
 
@@ -26,7 +29,8 @@
 - [ ] **Step 1**: Apple Developer Portal で App ID（`com.sawarame.OCRft`）を登録（または登録済み確認）
 - [ ] **Step 2**: App Store Connect で macOS アプリレコードを作成
 - [ ] **Step 3**: App Store Connect API Key（チームキー）を確認または新規発行し、`.p8` を Base64 化
-- [ ] **Step 4**: `sawarame/OCRft` の GitHub Secrets に 3 つのシークレットを登録
+- [ ] **Step 4**: `sawarame/OCRft` の GitHub Secrets に Mac App Store 用 3 つ（および Homebrew 公開用 4 つ）のシークレットを登録
+- [ ] **Step 5（Homebrew 公開時）**: `sawarame/homebrew-tap` に `Casks/ocrft.rb` を配置
 
 ---
 
@@ -153,27 +157,49 @@ APP_STORE_CONNECT_KEY_ID
 
 ---
 
+## Step 5. Homebrew 公開用の追加シークレットと Tap を準備する
+
+Homebrew（`brew install --cask sawarame/tap/ocrft`）への自動公開を有効にするには、Step 4 の 3 つに加えて以下の 4 つの GitHub Secrets を `sawarame/OCRft` に登録します（Wintch と同じ値を使用できます）。
+
+| Secret 名 | 設定する値 |
+| :--- | :--- |
+| `MACOS_CERT_BASE64` | Developer ID Application 証明書（`.p12`）を Base64 化した文字列（改行なし） |
+| `MACOS_CERT_PASSWORD` | `.p12` ファイルのエクスポートパスワード |
+| `MACOS_SIGN_IDENTITY` | 署名アイデンティティ（例: `Developer ID Application: Your Name (MATQ8H79M5)`） |
+| `HOMEBREW_TAP_TOKEN` | `sawarame/homebrew-tap` への `contents: write` 権限を持つ GitHub PAT |
+
+※ Apple 公証（`xcrun notarytool`）には、Step 4 で登録した `APP_STORE_CONNECT_API_KEY_BASE64` / `APP_STORE_CONNECT_KEY_ID` / `APP_STORE_CONNECT_ISSUER_ID` をそのまま流用します。
+
+また、`sawarame/homebrew-tap` リポジトリに `Casks/ocrft.rb` が配置されている必要があります（リリース実行時に `version` と `sha256` が自動で書き換えられます）。
+
+---
+
 ## リリースワークフローの実行方法
 
-`.github/workflows/release-appstore.yml` は以下の 3 通りの方法で実行できます。ビルド番号（`CFBundleVersion`）には GitHub Actions の `${{ github.run_number }}` が自動で設定されるため、同じバージョンで再実行しても単調増加が保証されます。
+`.github/workflows/release-appstore.yml`（Actions 表示名: **Release (App Store & Homebrew)**）は以下の 3 通りの方法で実行できます。ビルド番号（`CFBundleVersion`）には GitHub Actions の `${{ github.run_number }}` が自動で設定されるため、同じバージョンで再実行しても単調増加が保証されます。
 
-### 1. 手動実行（`workflow_dispatch`）— 初回検証・再アップロード向け
+### 1. 手動実行（`workflow_dispatch`）— 初回検証・片方のみ公開・再アップロード向け
 
-1. GitHub リポジトリの **Actions** タブ → **Release Mac App Store** を開きます。
+1. GitHub リポジトリの **Actions** タブ → **Release (App Store & Homebrew)** を開きます。
 2. **Run workflow** をクリックします。
-3. 必要に応じて **`dry_run`** を選択して実行します。
-   - `dry_run = true`: タグ作成と App Store Connect アップロードをスキップし、テスト・Universal Binary アーカイブ・メタデータ／App Sandbox 検証のみを実行します（Secrets 未登録時の事前確認にも利用可能）。
-   - `dry_run = false`: テスト通過後、未作成であれば `v<VERSION>` タグを作成し、Cloud Signing して App Store Connect へアップロードします（既存タグがある場合はそのまま再利用して新しいビルド番号でアップロードします）。
+3. **`target`** と **`dry_run`** を選択して実行します。
+   - **`target`**:
+     - `both`（既定）: Mac App Store と Homebrew の両方を公開
+     - `appstore`: Mac App Store のみ公開
+     - `homebrew`: Homebrew（GitHub Release ZIP + `homebrew-tap` 更新）のみ公開（例: 既存タグ `v1.0.0` を Homebrew だけ公開したい場合）
+   - **`dry_run`**:
+     - `dry_run = true`: タグ作成と外部公開（App Store Connect アップロード / GitHub Release / Homebrew Tap 更新）をスキップし、テスト・Universal Binary ビルド・メタデータ／App Sandbox 検証のみを実行します（Secrets 未登録時の事前確認にも利用可能）。
+     - `dry_run = false`: テスト通過後、未作成であれば `v<VERSION>` タグを作成し、選択した配信先へ公開します（既存タグがある場合はそのまま再利用します）。
 
 ### 2. `VERSION` ファイル更新（`main` への push）— 通常リリース向け
 
-1. リポジトリルートの `VERSION` を新しいバージョン（例: `0.2.0`、必ず `X.Y.Z` 形式）へ更新して `main` ブランチへマージ／push します。
-2. ワークフローが自動起動し、テスト通過後に `v0.2.0` タグを作成して App Store Connect へアップロードします。
+1. リポジトリルートの `VERSION` を新しいバージョン（例: `1.1.0`、必ず `X.Y.Z` 形式）へ更新して `main` ブランチへマージ／push します。
+2. ワークフローが自動起動し、テスト通過後に `v1.1.0` タグを作成して **Mac App Store** と **Homebrew** の両方へ並列公開します。
    - ※同じバージョンのタグがすでに存在する場合は、誤った重複リリースを防ぐため自動実行を中断します。
 
 ### 3. `v*` タグの push
 
-1. `VERSION` ファイルと同じバージョンのタグ（例: `v0.1.0`）を push すると自動起動します。
+1. `VERSION` ファイルと同じバージョンのタグ（例: `v1.1.0`）を push すると自動起動し、Mac App Store と Homebrew の両方へ公開します。
 2. タグ名（`v` 除去後）と `VERSION` ファイルの値が一致しない場合はエラーで停止します。
 
 ---
