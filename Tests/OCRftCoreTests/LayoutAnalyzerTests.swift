@@ -448,4 +448,53 @@ struct LayoutAnalyzerTests {
         #expect(doc.markdown.contains("- 補足事項は運用手順書を参照してください"))
         #expect(doc.markdown.contains("※ 毎月更新されます。"))
     }
+
+    /// ヘッダ文字が短い 2 列テーブルで、偶数行セル（2 行 / 4 行）＋縦中央揃えにより論理行の全クラスタが 1 セグメントになる場合も 1 つの表として復元されることを検証する
+    @Test("ヘッダが短い 2 列テーブルと偶数行セル縦中央揃え（Y 重なり複数列）の復元")
+    func detectsTwoColumnTableWithShortHeaderAndEvenLineVerticallyCenteredCells() {
+        let blocks = [
+            // ヘッダ行（右列のテキストが短く maxX = 0.42 だが、データ行は 0.82 まで伸びる）
+            makeBlock("項目", x: 0.03, y: 0.05, w: 0.04, h: 0.03),
+            makeBlock("対応", x: 0.38, y: 0.05, w: 0.04, h: 0.03),
+            // 行 1（3 行セル＋縦中央揃え：1 行目がヘッダより右へ大きく伸びる 1 セグメント行）
+            makeBlock("for macOS を除去し、公式サイトのタイトルに合", x: 0.38, y: 0.12, w: 0.43, h: 0.035),
+            makeBlock("desc", x: 0.03, y: 0.16, w: 0.05, h: 0.025),
+            makeBlock("わせて説明文を最新仕様へ", x: 0.38, y: 0.158, w: 0.39, h: 0.028),
+            makeBlock("更新", x: 0.38, y: 0.19, w: 0.12, h: 0.03),
+            // 行 2（4 行セル＋縦中央揃え：左列が 2 行目と 3 行目の間にあり全行 1 セグメント）
+            makeBlock("グループAの設定項目一覧を整理し", x: 0.38, y: 0.26, w: 0.43, h: 0.03),
+            makeBlock("関連するセクション間へ空行を挿入", x: 0.38, y: 0.298, w: 0.43, h: 0.03),
+            makeBlock("空行ルール", x: 0.03, y: 0.314, w: 0.15, h: 0.034),
+            makeBlock("したうえで不要な重複定義を削除し", x: 0.38, y: 0.332, w: 0.43, h: 0.03),
+            makeBlock("て可読性を改善", x: 0.38, y: 0.369, w: 0.20, h: 0.032),
+            // 行 3（単一行）
+            makeBlock("末尾改行", x: 0.03, y: 0.44, w: 0.08, h: 0.032),
+            makeBlock("ファイル末尾に改行を 1 つ追加", x: 0.38, y: 0.44, w: 0.27, h: 0.032),
+            // 行 4（表末尾に 2 行セル＋縦中央揃えが 2 行連続：全行 1 セグメントだが Y 重なりで 2 列形成）
+            makeBlock("homepage を公式サイトの正規 URL へ変", x: 0.38, y: 0.51, w: 0.435, h: 0.034),
+            makeBlock("homepage 設定", x: 0.03, y: 0.532, w: 0.20, h: 0.028),
+            makeBlock("更（補足事項は下部を参照）", x: 0.38, y: 0.547, w: 0.38, h: 0.03),
+            makeBlock("現行仕様に従い対応バージョン指定を", x: 0.38, y: 0.615, w: 0.43, h: 0.035),
+            makeBlock("動作環境", x: 0.03, y: 0.638, w: 0.16, h: 0.032),
+            makeBlock("維持（補足事項は下部を参照）", x: 0.38, y: 0.653, w: 0.32, h: 0.032)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.structureType == .table)
+        #expect(doc.metadata.tableCount == 1)
+        #expect(doc.metadata.primaryTableRowCount == 6)
+        #expect(doc.metadata.primaryTableColumnCount == 2)
+
+        let expectedMarkdown = """
+        | 項目 | 対応 |
+        | --- | --- |
+        | desc | for macOS を除去し、公式サイトのタイトルに合わせて説明文を最新仕様へ更新 |
+        | 空行ルール | グループAの設定項目一覧を整理し関連するセクション間へ空行を挿入したうえで不要な重複定義を削除して可読性を改善 |
+        | 末尾改行 | ファイル末尾に改行を 1 つ追加 |
+        | homepage 設定 | homepage を公式サイトの正規 URL へ変更（補足事項は下部を参照） |
+        | 動作環境 | 現行仕様に従い対応バージョン指定を維持（補足事項は下部を参照） |
+        """
+        #expect(doc.markdown == expectedMarkdown)
+    }
 }

@@ -243,9 +243,9 @@ public struct LayoutAnalyzer: Sendable {
         var index = 0
 
         while index < lines.count {
-            // 複数列候補（2 セグメント以上）を持つ行から連続表領域の探索を開始する
-            if lines[index].segments.count >= 2 {
-                var endIndex = index
+            // 1 行で 2 セグメント以上、または垂直重なりで 2 列以上を形成する行群から表候補を開始する
+            if let initialEndIndex = multiColumnClusterEndIndex(in: lines, startingAt: index) {
+                var endIndex = initialEndIndex
                 while endIndex + 1 < lines.count {
                     let currentLine = lines[endIndex]
                     let nextLine = lines[endIndex + 1]
@@ -257,32 +257,30 @@ public struct LayoutAnalyzer: Sendable {
                         break
                     }
 
-                    if nextLine.segments.count >= 2 {
-                        endIndex += 1
+                    // 次行が単独で 2 セグメント以上、または Y 重なりで 2 列以上を形成する行群なら取り込む
+                    if let nextClusterEnd = multiColumnClusterEndIndex(in: lines, startingAt: endIndex + 1) {
+                        endIndex = nextClusterEnd
                         continue
                     }
 
                     // 1 セグメント行の場合は、複数行セルの途中行または表末尾セルの折り返し行か判定する
                     let currentTableLines = Array(lines[index...endIndex])
-                    let tableMinX = currentTableLines.map(\.minX).min() ?? 0
-                    let tableMaxX = currentTableLines.map(\.maxX).max() ?? 0
+                    let currentTracks = buildColumnTracks(from: currentTableLines)
                     let tableAvgFontHeight = averageFontHeight(of: currentTableLines)
 
                     guard isPlausibleSingleSegmentTableLine(
                         nextLine,
-                        tableMinX: tableMinX,
-                        tableMaxX: tableMaxX,
+                        tracks: currentTracks,
                         tableAvgFontHeight: tableAvgFontHeight
                     ) else {
                         break
                     }
 
-                    // パターン A: 後続に 2 セグメント以上の行が存在する連続 1 セグメント行群（最大 8 行先まで先読み）
-                    if hasUpcomingMultiSegmentTableLine(
+                    // パターン A: 後続に複数列行ユニットが存在する連続 1 セグメント行群（最大 8 行先まで先読み）
+                    if hasUpcomingMultiColumnTableUnit(
                         in: lines,
                         from: endIndex + 1,
-                        tableMinX: tableMinX,
-                        tableMaxX: tableMaxX,
+                        tracks: currentTracks,
                         tableAvgFontHeight: tableAvgFontHeight
                     ) {
                         endIndex += 1
@@ -292,7 +290,8 @@ public struct LayoutAnalyzer: Sendable {
                     // パターン B: 表末尾の複数行セルに属する折り返し・続き行
                     if isTrailingTableCellContinuation(
                         nextLine,
-                        after: currentTableLines
+                        after: currentTableLines,
+                        tracks: currentTracks
                     ) {
                         endIndex += 1
                         continue
@@ -324,6 +323,41 @@ public struct LayoutAnalyzer: Sendable {
         return sections
     }
 
+    /// 指定インデックスから始まる行（または Y 重なりで連鎖する連続行群）が 2 列以上を形成する場合、その終了インデックスを返す
+    /// - Parameter lines: 全体の行クラスタ配列
+    /// - Parameter startIndex: 判定を開始する行インデックス
+    /// - Returns: 2 列以上を形成する場合はその終了行インデックス、形成しない場合は nil
+    private func multiColumnClusterEndIndex(in lines: [LineCluster], startingAt startIndex: Int) -> Int? {
+        guard startIndex < lines.count else { return nil }
+        if lines[startIndex].segments.count >= 2 {
+            return startIndex
+        }
+
+        // 縦中央揃え + 偶数行セル（2 行 / 4 行）では 1 セグメント行同士が Y 重なりして複数列を構成するため、
+        // 垂直方向に重なり合う連続行群をまとめて列トラック数を検証する
+        let overlapEpsilon: CGFloat = 0.001
+        var clusterEnd = startIndex
+        var clusterMaxY = lines[startIndex].maxY
+
+        while clusterEnd + 1 < lines.count {
+            let nextLine = lines[clusterEnd + 1]
+            if nextLine.minY < clusterMaxY - overlapEpsilon {
+                clusterEnd += 1
+                clusterMaxY = max(clusterMaxY, nextLine.maxY)
+            } else {
+                break
+            }
+        }
+
+        guard clusterEnd > startIndex else {
+            return nil
+        }
+
+        let clusterLines = Array(lines[startIndex...clusterEnd])
+        let tracks = buildColumnTracks(from: clusterLines)
+        return tracks.count >= 2 ? clusterEnd : nil
+    }
+
     /// 行群の平均推定フォント高さを算出する
     /// - Parameter lines: 対象の行クラスタ配列
     /// - Returns: 平均推定フォント高さ
@@ -333,55 +367,84 @@ public struct LayoutAnalyzer: Sendable {
         return blocks.map(\.estimatedFontHeight).reduce(0, +) / CGFloat(blocks.count)
     }
 
-    /// 1 セグメントのみの行が表内のセル行候補として妥当かどうかを判定する
+    /// 1 セグメントのみの行が表内の単一列セル行候補として妥当かどうかを列トラック基準で判定する
     /// - Parameter line: 判定対象の 1 セグメント行
-    /// - Parameter tableMinX: 現在の表候補の左端 X 座標
-    /// - Parameter tableMaxX: 現在の表候補の右端 X 座標
+    /// - Parameter tracks: これまでに推定された左から右の列トラック配列
     /// - Parameter tableAvgFontHeight: 現在の表候補の平均フォント高さ
-    /// - Returns: 表内セル行の候補として妥当な場合は true
+    /// - Returns: 表内の単一列セル行候補として妥当な場合は true
     private func isPlausibleSingleSegmentTableLine(
         _ line: LineCluster,
-        tableMinX: CGFloat,
-        tableMaxX: CGFloat,
+        tracks: [ColumnTrack],
         tableAvgFontHeight: CGFloat
     ) -> Bool {
-        guard let segment = line.segments.first, line.segments.count == 1 else {
-            return false
-        }
-        let tableSpan = tableMaxX - tableMinX
-        guard tableSpan > 0 else { return false }
-
-        // 表全体幅の 65% 未満であり、表の水平範囲内に収まること
-        let candidateSpan = segment.maxX - segment.minX
-        guard candidateSpan < tableSpan * 0.65 else {
-            return false
-        }
-        guard segment.minX >= tableMinX - 0.03 && segment.maxX <= tableMaxX + 0.03 else {
+        guard let segment = line.segments.first,
+              line.segments.count == 1,
+              tracks.count >= 2 else {
             return false
         }
         // 見出しサイズの行は表内セル行とみなさない
         if line.averageFontHeight >= tableAvgFontHeight * headingScaleThreshold {
             return false
         }
-        return true
+
+        return matchingSingleColumnIndex(for: segment, in: tracks) != nil
     }
 
-    /// 連続する 1 セグメント行群の先に、表の続きとなる 2 セグメント以上の行が存在するか先読み確認する
+    /// 1 セグメントが既存列トラックの単一列に矛盾なく収まる場合、その列インデックスを返す
+    /// - Parameter segment: 判定対象の水平セグメント
+    /// - Parameter tracks: 左から右へ整列された列トラック配列
+    /// - Returns: 他列と衝突せず単一列に収まる場合はその列インデックス、複数列を跨ぐ等で不適合な場合は nil
+    private func matchingSingleColumnIndex(
+        for segment: HorizontalSegment,
+        in tracks: [ColumnTrack]
+    ) -> Int? {
+        guard tracks.count >= 2 else { return nil }
+        let trackRanges = tracks.map { ($0.minX, $0.maxX) }
+        let targetColumn = bestColumnIndex(for: segment, in: trackRanges)
+        let targetTrack = tracks[targetColumn]
+        let leftEdgeTolerance: CGFloat = 0.03
+        let neighborCollisionTolerance: CGFloat = 0.015
+
+        // 左端が対象列の開始位置より大きく左へはみ出していないこと
+        guard segment.minX >= targetTrack.minX - leftEdgeTolerance else {
+            return nil
+        }
+
+        // 左隣の列領域へ侵入していないこと
+        if targetColumn > 0 {
+            let leftNeighborMaxX = tracks[targetColumn - 1].maxX
+            guard segment.minX >= leftNeighborMaxX - neighborCollisionTolerance else {
+                return nil
+            }
+        }
+
+        // 右隣の列領域へ侵入していないこと（最終列はヘッダが短くデータ行が右へ伸びるため右端上限を設けない）
+        if targetColumn + 1 < tracks.count {
+            let rightNeighborMinX = tracks[targetColumn + 1].minX
+            guard segment.maxX <= rightNeighborMinX + neighborCollisionTolerance else {
+                return nil
+            }
+        }
+
+        return targetColumn
+    }
+
+    /// 連続する 1 セグメント行群の先に、表の続きとなる複数列行ユニットが存在するか先読み確認する
     /// - Parameter lines: 全体の行クラスタ配列
     /// - Parameter startIndex: 先読みを開始する 1 セグメント行のインデックス
-    /// - Parameter tableMinX: 現在の表候補の左端 X 座標
-    /// - Parameter tableMaxX: 現在の表候補の右端 X 座標
+    /// - Parameter tracks: これまでに推定された列トラック配列
     /// - Parameter tableAvgFontHeight: 現在の表候補の平均フォント高さ
-    /// - Returns: 許容範囲内で 2 セグメント以上の表行へ到達できる場合は true
-    private func hasUpcomingMultiSegmentTableLine(
+    /// - Returns: 許容範囲内で複数列行ユニットへ到達できる場合は true
+    private func hasUpcomingMultiColumnTableUnit(
         in lines: [LineCluster],
         from startIndex: Int,
-        tableMinX: CGFloat,
-        tableMaxX: CGFloat,
+        tracks: [ColumnTrack],
         tableAvgFontHeight: CGFloat
     ) -> Bool {
         // 1 セルの折り返し行数として現実的な上限まで先読みする
         let maxSingleSegmentRun = 8
+        let tableMinX = tracks.map(\.minX).min() ?? 0
+        let tableMaxX = tracks.map(\.maxX).max() ?? 1
         var cursor = startIndex
         var singleSegmentCount = 0
 
@@ -395,16 +458,18 @@ public struct LayoutAnalyzer: Sendable {
                 return false
             }
 
-            if candidate.segments.count >= 2 {
-                // 後続の複数列行も表の水平領域と重なっていることを確認する
-                let horizontalOverlap = min(candidate.maxX, tableMaxX) - max(candidate.minX, tableMinX)
+            if let clusterEnd = multiColumnClusterEndIndex(in: lines, startingAt: cursor) {
+                let clusterLines = Array(lines[cursor...clusterEnd])
+                let clusterMinX = clusterLines.map(\.minX).min() ?? 0
+                let clusterMaxX = clusterLines.map(\.maxX).max() ?? 0
+                // 後続の複数列行ユニットも表の水平領域と重なっていることを確認する
+                let horizontalOverlap = min(clusterMaxX, max(tableMaxX, clusterMaxX)) - max(clusterMinX, tableMinX)
                 return horizontalOverlap > 0
             }
 
             guard isPlausibleSingleSegmentTableLine(
                 candidate,
-                tableMinX: tableMinX,
-                tableMaxX: tableMaxX,
+                tracks: tracks,
                 tableAvgFontHeight: tableAvgFontHeight
             ) else {
                 return false
@@ -417,16 +482,19 @@ public struct LayoutAnalyzer: Sendable {
         return false
     }
 
-    /// 後ろに複数列行が続かない 1 セグメント行が、表末尾セルの折り返し・続き行であるか判定する
+    /// 後ろに複数列行ユニットが続かない 1 セグメント行が、表末尾セルの折り返し・続き行であるか判定する
     /// - Parameter nextLine: 判定対象の 1 セグメント行
     /// - Parameter currentTableLines: これまでに取り込んだ表候補行配列
+    /// - Parameter tracks: これまでに推定された列トラック配列
     /// - Returns: 表末尾セルの続き行として取り込むべき場合は true
     private func isTrailingTableCellContinuation(
         _ nextLine: LineCluster,
-        after currentTableLines: [LineCluster]
+        after currentTableLines: [LineCluster],
+        tracks: [ColumnTrack]
     ) -> Bool {
         guard let segment = nextLine.segments.first,
-              let lastLine = currentTableLines.last else {
+              let lastLine = currentTableLines.last,
+              tracks.count >= 2 else {
             return false
         }
         // 箇条書きリスト行は表末尾の続きセルとして誤吸収しない
@@ -435,30 +503,16 @@ public struct LayoutAnalyzer: Sendable {
             return false
         }
 
-        let tracks = buildColumnTracks(from: currentTableLines)
-        guard tracks.count >= 2 else { return false }
-
-        let trackRanges = tracks.map { ($0.minX, $0.maxX) }
-        let targetColumn = bestColumnIndex(for: segment, in: trackRanges)
-        let targetTrack = tracks[targetColumn]
-
-        // 対象セグメントが 1 つの列トラック内に収まり、他列へ大きくはみ出さないことを確認する
-        let horizontalMargin: CGFloat = 0.025
-        guard segment.minX >= targetTrack.minX - horizontalMargin,
-              segment.maxX <= targetTrack.maxX + horizontalMargin else {
+        guard let targetColumn = matchingSingleColumnIndex(for: segment, in: tracks) else {
             return false
-        }
-        for (otherIndex, otherTrack) in tracks.enumerated() where otherIndex != targetColumn {
-            let otherOverlap = min(segment.maxX, otherTrack.maxX) - max(segment.minX, otherTrack.minX)
-            if otherOverlap > 0.01 {
-                return false
-            }
         }
 
         // 直前行と垂直方向に重なっている（縦中央揃えの複数行セル末尾等）場合は確実に表内
         if nextLine.minY < lastLine.maxY - 0.001 {
             return true
         }
+
+        let trackRanges = tracks.map { ($0.minX, $0.maxX) }
 
         // 同一列の直近セグメントとの垂直間隔がセル内行間レベルに密接しているか確認する
         let sameColumnSegments = currentTableLines.flatMap { line in
