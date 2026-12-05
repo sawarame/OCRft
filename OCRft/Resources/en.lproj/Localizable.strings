@@ -86,10 +86,18 @@
 /* 設定画面 */
 "settings.window_title" = "OCRft Settings";
 
+"settings.general.title" = "General";
 "settings.language.title" = "Language";
 "settings.language.description" = "Choose the display language and preferred OCR recognition language. Changes apply immediately without restarting.";
 "settings.language.picker_label" = "Language";
 "settings.language.system" = "Follow System Settings";
+
+"settings.launch_at_login.toggle" = "Launch at Login";
+"settings.launch_at_login.description" = "Automatically start OCRft in the menu bar when you log in to your Mac.";
+"settings.launch_at_login.requires_approval" = "To enable automatic launch, allow OCRft in System Settings → General → Login Items.";
+"settings.launch_at_login.open_system_settings" = "Open System Settings";
+"settings.launch_at_login.error.register_failed" = "Could not enable Launch at Login: %@";
+"settings.launch_at_login.error.unregister_failed" = "Could not disable Launch at Login: %@";
 
 "settings.hotkey.title" = "Global Shortcut";
 "settings.hotkey.description" = "Press the shortcut from any app to bring the drawer to the front and automatically run OCR on a new clipboard image.";

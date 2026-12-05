@@ -86,10 +86,18 @@
 /* 設定画面 */
 "settings.window_title" = "OCRft 設定";
 
+"settings.general.title" = "一般";
 "settings.language.title" = "表示言語";
 "settings.language.description" = "アプリの表示言語と OCR 認識の優先言語を選択します。変更は再起動なしで即時反映されます。";
 "settings.language.picker_label" = "言語";
 "settings.language.system" = "システム設定に従う";
+
+"settings.launch_at_login.toggle" = "ログイン時に自動起動";
+"settings.launch_at_login.description" = "Mac へログインしたときに OCRft を自動的に起動し、メニューバーに常駐させます。";
+"settings.launch_at_login.requires_approval" = "自動起動を有効にするには、macOS の「システム設定 → 一般 → ログイン項目」で OCRft を許可してください。";
+"settings.launch_at_login.open_system_settings" = "システム設定を開く";
+"settings.launch_at_login.error.register_failed" = "ログイン時自動起動を有効にできませんでした: %@";
+"settings.launch_at_login.error.unregister_failed" = "ログイン時自動起動を無効にできませんでした: %@";
 
 "settings.hotkey.title" = "グローバルショートカット";
 "settings.hotkey.description" = "どのアプリで作業中でもショートカットを押すとドロワーを前面表示し、クリップボードの新しい画像を自動で OCR 解析します。";

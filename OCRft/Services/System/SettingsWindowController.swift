@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// グローバルショートカット・画面端ドロップタブ・表示言語を設定するための専用設定ウィンドウコントローラ
+/// 一般設定（表示言語・ログイン時自動起動）・グローバルショートカット・画面端ドロップタブを設定するための専用設定ウィンドウコントローラ
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// 設定ウィンドウの標準サイズ（多言語テキストが見切れない余裕を持たせたサイズ）
@@ -13,6 +13,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let dropTabSettingsManager: DropTabSettingsManager
     /// 表示言語管理マネージャ
     private let languageManager: AppLanguageManager
+    /// ログイン時自動起動管理マネージャ
+    private let launchAtLoginManager: LaunchAtLoginManager
     /// 言語変更リスナー解除用トークン
     private var languageObserverToken: UUID?
     /// 設定表示用の NSWindow インスタンス
@@ -24,14 +26,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// - Parameter hotKeyManager: 共有する HotKeyManager インスタンス
     /// - Parameter dropTabSettingsManager: 共有する DropTabSettingsManager インスタンス
     /// - Parameter languageManager: 共有する AppLanguageManager インスタンス
+    /// - Parameter launchAtLoginManager: 共有する LaunchAtLoginManager インスタンス（省略時は言語マネージャを共有して新規生成）
     init(
         hotKeyManager: HotKeyManager,
         dropTabSettingsManager: DropTabSettingsManager = DropTabSettingsManager(),
-        languageManager: AppLanguageManager = AppLanguageManager()
+        languageManager: AppLanguageManager = AppLanguageManager(),
+        launchAtLoginManager: LaunchAtLoginManager? = nil
     ) {
         self.hotKeyManager = hotKeyManager
         self.dropTabSettingsManager = dropTabSettingsManager
         self.languageManager = languageManager
+        self.launchAtLoginManager = launchAtLoginManager ?? LaunchAtLoginManager(languageManager: languageManager)
         super.init()
         self.languageObserverToken = self.languageManager.addLanguageChangeListener { [weak self] _ in
             self?.updateLocalizedWindowTitle()
@@ -51,6 +56,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         guard let window else { return }
 
         updateLocalizedWindowTitle()
+        // 外部のシステム設定で変更されたログイン項目状態を最新化する
+        launchAtLoginManager.refreshStatus(clearError: true)
 
         if !window.isVisible {
             positionWindowCentered(window)
@@ -86,6 +93,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// 設定ウィンドウがキーフォーカスを再取得した際、外部のシステム設定で変更されたログイン項目状態を再同期する
+    /// - Parameter notification: フォーカス取得通知
+    func windowDidBecomeKey(_ notification: Notification) {
+        launchAtLoginManager.refreshStatus()
+    }
+
     /// 設定ウィンドウがキーフォーカスを失った際、録音待機中であればキャンセルして既存ホットキーを復帰する
     /// - Parameter notification: フォーカス喪失通知
     func windowDidResignKey(_ notification: Notification) {
@@ -114,7 +127,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let rootView = SettingsView(
             hotKeyManager: hotKeyManager,
             dropTabSettingsManager: dropTabSettingsManager,
-            languageManager: languageManager
+            languageManager: languageManager,
+            launchAtLoginManager: launchAtLoginManager
         )
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = contentRect

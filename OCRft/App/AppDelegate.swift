@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeyManager: HotKeyManager?
     /// 画面端ドロップタブの設定・永続化を管理するマネージャ
     private var dropTabSettingsManager: DropTabSettingsManager?
+    /// ログイン時自動起動の状態同期・登録解除を管理するマネージャ
+    private var launchAtLoginManager: LaunchAtLoginManager?
     /// 画面端ドロップタブウィンドウ制御コントローラ
     private var dropTabWindowController: DropTabWindowController?
     /// 他アプリでの画像ドラッグ開始・終了を監視するサービス
@@ -37,13 +39,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hotKeyManager = HotKeyManager(languageManager: languageManager)
         let dropTabSettingsManager = DropTabSettingsManager()
+        let launchAtLoginManager = LaunchAtLoginManager(languageManager: languageManager)
         let dropTabController = DropTabWindowController(languageManager: languageManager)
         let dragMonitor = GlobalDragMonitor()
         let clipboardMonitor = ClipboardImageMonitor()
         let settingsController = SettingsWindowController(
             hotKeyManager: hotKeyManager,
             dropTabSettingsManager: dropTabSettingsManager,
-            languageManager: languageManager
+            languageManager: languageManager,
+            launchAtLoginManager: launchAtLoginManager
         )
         let drawerViewModel = OCRDrawerViewModel(languageManager: languageManager)
         let panelController = PanelWindowController(
@@ -135,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.languageManager = languageManager
         self.hotKeyManager = hotKeyManager
         self.dropTabSettingsManager = dropTabSettingsManager
+        self.launchAtLoginManager = launchAtLoginManager
         self.dropTabWindowController = dropTabController
         self.globalDragMonitor = dragMonitor
         self.clipboardImageMonitor = clipboardMonitor
@@ -166,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardImageMonitor?.stop()
         dropTabWindowController?.cleanup()
         hotKeyManager?.deactivateOnTerminate()
+        launchAtLoginManager?.cleanup()
         settingsWindowController?.cleanup()
         panelWindowController?.cleanup()
     }

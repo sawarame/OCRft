@@ -41,6 +41,75 @@ private final class MockGlobalHotKeyService: GlobalHotKeyManaging {
     }
 }
 
+/// ログイン時自動起動テスト用のモックエラー型
+private enum MockLaunchAtLoginError: LocalizedError {
+    /// 登録失敗をシミュレートするエラー
+    case registerDenied
+    /// 解除失敗をシミュレートするエラー
+    case unregisterDenied
+
+    /// ローカライズされたエラー説明文字列を返す
+    var errorDescription: String? {
+        switch self {
+        case .registerDenied:
+            return "mock-register-error"
+        case .unregisterDenied:
+            return "mock-unregister-error"
+        }
+    }
+}
+
+/// 単体テスト用に SMAppService の状態遷移・失敗・システム設定オープンをシミュレートするモックサービス
+private final class MockLaunchAtLoginService: LaunchAtLoginServiceProtocol {
+    /// 現在の擬似 OS ログイン項目状態
+    var status: LaunchAtLoginStatus
+    /// register() 成功時に遷移させる状態
+    var statusAfterRegister: LaunchAtLoginStatus = .enabled
+    /// unregister() 成功時に遷移させる状態
+    var statusAfterUnregister: LaunchAtLoginStatus = .notRegistered
+    /// register() 呼び出し時に送出するエラー（nil なら成功）
+    var registerError: Error?
+    /// unregister() 呼び出し時に送出するエラー（nil なら成功）
+    var unregisterError: Error?
+    /// register() の呼び出し回数
+    private(set) var registerCount: Int = 0
+    /// unregister() の呼び出し回数
+    private(set) var unregisterCount: Int = 0
+    /// openSystemSettingsLoginItems() の呼び出し回数
+    private(set) var openSystemSettingsCount: Int = 0
+
+    /// MockLaunchAtLoginService を初期化する
+    /// - Parameter initialStatus: 初期状態のログイン項目登録状態
+    init(initialStatus: LaunchAtLoginStatus = .notRegistered) {
+        self.status = initialStatus
+    }
+
+    /// ログイン項目への登録をシミュレートする
+    /// - Throws: `registerError` が設定されている場合はそのエラーを送出する
+    func register() throws {
+        registerCount += 1
+        if let registerError {
+            throw registerError
+        }
+        status = statusAfterRegister
+    }
+
+    /// ログイン項目からの解除をシミュレートする
+    /// - Throws: `unregisterError` が設定されている場合はそのエラーを送出する
+    func unregister() throws {
+        unregisterCount += 1
+        if let unregisterError {
+            throw unregisterError
+        }
+        status = statusAfterUnregister
+    }
+
+    /// システム設定のログイン項目画面を開く操作をカウント記録する
+    func openSystemSettingsLoginItems() {
+        openSystemSettingsCount += 1
+    }
+}
+
 /// macOS アプリ層の ClipboardService・OCRDrawerViewModel・グローバルホットキー・設定永続化の動作を検証するテストケース
 @MainActor
 final class OCRftAppTests: XCTestCase {
@@ -1893,6 +1962,203 @@ final class OCRftAppTests: XCTestCase {
             "rich_text.link.remove",
             "rich_text.link.cancel",
             "rich_text.link.invalid_url"
+        ]
+
+        let selections: [AppLanguageSelection] = [
+            .ja,
+            .en,
+            .ko,
+            .zhHans,
+            .zhHant
+        ]
+
+        for selection in selections {
+            let (manager, cleanup) = try makeIsolatedLanguageManager(selection: selection)
+            defer { cleanup() }
+            for key in requiredKeys {
+                let localized = manager.localizedString(key)
+                XCTAssertNotEqual(
+                    localized,
+                    key,
+                    "言語 \(selection.rawValue) にキー \(key) のローカライズ文言が不足しています"
+                )
+                XCTAssertFalse(localized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    /// LaunchAtLoginManager の初期化時はデフォルト OFF であり自動登録されないことを検証する
+    func testLaunchAtLoginManagerInitialStateDoesNotAutoRegister() throws {
+        let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: .ja)
+        defer { cleanupLanguage() }
+
+        let mockService = MockLaunchAtLoginService(initialStatus: .notRegistered)
+        let manager = LaunchAtLoginManager(service: mockService, languageManager: languageManager)
+        defer { manager.cleanup() }
+
+        XCTAssertEqual(manager.status, .notRegistered)
+        XCTAssertFalse(manager.isEnabled)
+        XCTAssertFalse(manager.requiresApproval)
+        XCTAssertNil(manager.errorMessage)
+        XCTAssertEqual(mockService.registerCount, 0)
+        XCTAssertEqual(mockService.unregisterCount, 0)
+    }
+
+    /// LaunchAtLoginManager の ON/OFF 切替で register() と unregister() が正しく呼ばれることを検証する
+    func testLaunchAtLoginManagerRegisterAndUnregisterLifecycle() throws {
+        let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: .ja)
+        defer { cleanupLanguage() }
+
+        let mockService = MockLaunchAtLoginService(initialStatus: .notRegistered)
+        let manager = LaunchAtLoginManager(service: mockService, languageManager: languageManager)
+        defer { manager.cleanup() }
+
+        manager.setEnabled(true)
+        XCTAssertEqual(mockService.registerCount, 1)
+        XCTAssertEqual(manager.status, .enabled)
+        XCTAssertTrue(manager.isEnabled)
+        XCTAssertFalse(manager.requiresApproval)
+        XCTAssertNil(manager.errorMessage)
+
+        manager.setEnabled(false)
+        XCTAssertEqual(mockService.unregisterCount, 1)
+        XCTAssertEqual(manager.status, .notRegistered)
+        XCTAssertFalse(manager.isEnabled)
+        XCTAssertNil(manager.errorMessage)
+    }
+
+    /// requiresApproval 状態の検知・システム設定オープン・外部承認後の再同期を検証する
+    func testLaunchAtLoginManagerRequiresApprovalAndOpenSystemSettings() throws {
+        let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: .ja)
+        defer { cleanupLanguage() }
+
+        let mockService = MockLaunchAtLoginService(initialStatus: .notRegistered)
+        mockService.statusAfterRegister = .requiresApproval
+        let manager = LaunchAtLoginManager(service: mockService, languageManager: languageManager)
+        defer { manager.cleanup() }
+
+        manager.setEnabled(true)
+        XCTAssertEqual(manager.status, .requiresApproval)
+        XCTAssertTrue(manager.requiresApproval)
+        XCTAssertFalse(manager.isEnabled)
+        XCTAssertNil(manager.errorMessage)
+
+        manager.openSystemSettingsLoginItems()
+        XCTAssertEqual(mockService.openSystemSettingsCount, 1)
+
+        // 外部のシステム設定でユーザーが許可した後、再同期すると有効状態へ反映される
+        mockService.status = .enabled
+        manager.refreshStatus()
+        XCTAssertEqual(manager.status, .enabled)
+        XCTAssertTrue(manager.isEnabled)
+        XCTAssertFalse(manager.requiresApproval)
+    }
+
+    /// 登録・解除エラー時に OS 実状態へロールバックされ、エラーメッセージが言語切替へ追従することを検証する
+    func testLaunchAtLoginManagerRollsBackAndRelocalizesErrorOnFailure() throws {
+        let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: .ja)
+        defer { cleanupLanguage() }
+
+        let mockService = MockLaunchAtLoginService(initialStatus: .notRegistered)
+        mockService.registerError = MockLaunchAtLoginError.registerDenied
+        let manager = LaunchAtLoginManager(service: mockService, languageManager: languageManager)
+        defer { manager.cleanup() }
+
+        // 登録失敗時は OFF へロールバックされ日本語エラーが表示される
+        manager.setEnabled(true)
+        XCTAssertEqual(manager.status, .notRegistered)
+        XCTAssertFalse(manager.isEnabled)
+        let jaRegisterError = try XCTUnwrap(manager.errorMessage)
+        XCTAssertTrue(jaRegisterError.contains("有効にできませんでした"))
+        XCTAssertTrue(jaRegisterError.contains("mock-register-error"))
+
+        // 言語を英語へ切り替えるとエラーメッセージが再ローカライズされる
+        languageManager.selection = .en
+        let enRegisterError = try XCTUnwrap(manager.errorMessage)
+        XCTAssertTrue(enRegisterError.contains("Could not enable Launch at Login"))
+        XCTAssertTrue(enRegisterError.contains("mock-register-error"))
+
+        // 一度正常登録した後に解除失敗をシミュレートすると ON へロールバックされる
+        mockService.registerError = nil
+        manager.setEnabled(true)
+        XCTAssertTrue(manager.isEnabled)
+        XCTAssertNil(manager.errorMessage)
+
+        mockService.unregisterError = MockLaunchAtLoginError.unregisterDenied
+        manager.setEnabled(false)
+        XCTAssertEqual(manager.status, .enabled)
+        XCTAssertTrue(manager.isEnabled)
+        let enUnregisterError = try XCTUnwrap(manager.errorMessage)
+        XCTAssertTrue(enUnregisterError.contains("Could not disable Launch at Login"))
+        XCTAssertTrue(enUnregisterError.contains("mock-unregister-error"))
+
+        // 日本語へ戻すと解除エラーも再ローカライズされる
+        languageManager.selection = .ja
+        let jaUnregisterError = try XCTUnwrap(manager.errorMessage)
+        XCTAssertTrue(jaUnregisterError.contains("無効にできませんでした"))
+
+        // clearError: true での再同期によりエラー表示がクリアされる
+        manager.refreshStatus(clearError: true)
+        XCTAssertNil(manager.errorMessage)
+    }
+
+    /// SettingsWindowController.showSettings() が外部変更されたログイン項目状態を再同期することを検証する
+    func testSettingsWindowControllerRefreshesLaunchAtLoginStatusOnShow() throws {
+        let (languageManager, cleanupLanguage) = try makeIsolatedLanguageManager(selection: .ja)
+        defer { cleanupLanguage() }
+
+        let suiteName = "com.sawarame.OCRftTests.settingsLaunchAtLogin.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let hotKeyStore = HotKeySettingsStore(userDefaults: defaults)
+        let hotKeyManager = HotKeyManager(
+            store: hotKeyStore,
+            hotKeyService: MockGlobalHotKeyService(),
+            languageManager: languageManager
+        )
+        let dropTabStore = DropTabSettingsStore(userDefaults: defaults)
+        let dropTabManager = DropTabSettingsManager(store: dropTabStore)
+        let mockLaunchService = MockLaunchAtLoginService(initialStatus: .notRegistered)
+        mockLaunchService.registerError = MockLaunchAtLoginError.registerDenied
+        let launchAtLoginManager = LaunchAtLoginManager(
+            service: mockLaunchService,
+            languageManager: languageManager
+        )
+        defer { launchAtLoginManager.cleanup() }
+
+        // 事前に失敗エラーを作っておく
+        launchAtLoginManager.setEnabled(true)
+        XCTAssertNotNil(launchAtLoginManager.errorMessage)
+        XCTAssertFalse(launchAtLoginManager.isEnabled)
+
+        let controller = SettingsWindowController(
+            hotKeyManager: hotKeyManager,
+            dropTabSettingsManager: dropTabManager,
+            languageManager: languageManager,
+            launchAtLoginManager: launchAtLoginManager
+        )
+        defer { controller.cleanup() }
+
+        // 外部のシステム設定で有効化された状態をシミュレートし、設定ウィンドウ表示で同期されることを確認する
+        mockLaunchService.status = .enabled
+        controller.showSettings()
+
+        XCTAssertEqual(launchAtLoginManager.status, .enabled)
+        XCTAssertTrue(launchAtLoginManager.isEnabled)
+        XCTAssertNil(launchAtLoginManager.errorMessage)
+    }
+
+    /// 5 言語すべての Localizable.strings に一般セクションおよびログイン時自動起動キーが存在することを検証する
+    func testLaunchAtLoginLocalizationKeysExistInAllSupportedLanguages() throws {
+        let requiredKeys = [
+            "settings.general.title",
+            "settings.launch_at_login.toggle",
+            "settings.launch_at_login.description",
+            "settings.launch_at_login.requires_approval",
+            "settings.launch_at_login.open_system_settings",
+            "settings.launch_at_login.error.register_failed",
+            "settings.launch_at_login.error.unregister_failed"
         ]
 
         let selections: [AppLanguageSelection] = [
