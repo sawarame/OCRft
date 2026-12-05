@@ -89,27 +89,27 @@ OCRft を Mac App Store 向けに公開しました。
 
 ## 3. 英語（`en-US`）
 
-### Name（30文字以内）
+### アプリ名（30文字以内）
 ```text
 OCRft
 ```
 
-### Subtitle（30文字以内 / 29文字）
+### サブタイトル（30文字以内 / 29文字）
 ```text
 Offline OCR for Tables & Text
 ```
 
-### Promotional Text（170文字以内 / 151文字）
+### プロモーションテキスト（170文字以内 / 151文字）
 ```text
 A fully offline macOS menu bar OCR utility. Turn screenshots and images into structured Markdown, HTML, or plain text—complete with rich-text preview.
 ```
 
-### Keywords（100文字以内 / 91文字）
+### キーワード（100文字以内 / 91文字）
 ```text
 ocr,text recognition,image to text,markdown,html,table,menubar,clipboard,screenshot,offline
 ```
 
-### Description（4,000文字以内）
+### 概要（4,000文字以内）
 ```text
 OCRft is a fast, fully offline OCR utility that lives quietly in your macOS menu bar.
 Powered by Apple's Vision framework, OCRft recognizes not just raw text, but also document structure—automatically converting tables, headings, lists, and paragraphs from images and screenshots into clean Markdown, HTML, or plain text ready to paste into your notes or docs.
@@ -142,7 +142,7 @@ SUPPORTED FORMATS & REQUIREMENTS
 • Requires macOS 14.0 or later (Universal app for Apple Silicon & Intel)
 ```
 
-### What's New in This Version
+### このバージョンの最新情報（初回リリース）
 ```text
 Initial Mac App Store release of OCRft.
 • Fully offline structured OCR with table, heading, list, and paragraph recognition (Markdown / HTML / Text)
@@ -155,27 +155,27 @@ Initial Mac App Store release of OCRft.
 
 ## 4. 中国語 簡体字（`zh-Hans`）
 
-### 名称（30文字以内）
+### アプリ名（30文字以内）
 ```text
 OCRft
 ```
 
-### 副标题（30文字以内 / 21文字）
+### サブタイトル（30文字以内 / 21文字）
 ```text
 离线OCR：表格与排版一键转Markdown
 ```
 
-### 宣传文本（170文字以内 / 77文字）
+### プロモーションテキスト（170文字以内 / 77文字）
 ```text
 常驻 macOS 菜单栏的完全离线 OCR 工具。保留表格、标题与列表结构，快速转换为 Markdown / HTML / 纯文本，并支持所见即所得的富文本预览编辑。
 ```
 
-### 关键词（100文字以内 / 58文字）
+### キーワード（100文字以内 / 58文字）
 ```text
 OCR,文字识别,图片转文字,表格识别,Markdown,HTML,菜单栏,剪贴板,截图,离线,结构化,富文本,快捷键
 ```
 
-### 描述（4,000文字以内）
+### 概要（4,000文字以内）
 ```text
 OCRft 是一款常驻 macOS 菜单栏的完全离线 OCR（文字识别）效率工具。
 基于 Apple Vision 框架在本地完成高速识别，不仅提取文字，还能智能还原表格、标题、列表与段落结构，一键输出整洁的 Markdown、HTML 或纯文本。
@@ -203,7 +203,7 @@ OCRft 是一款常驻 macOS 菜单栏的完全离线 OCR（文字识别）效率
 支持简体中文、繁体中文、日语、英语和韩语，在设置中切换后无需重启即刻生效。
 ```
 
-### 此版本的新增内容
+### このバージョンの最新情報（初回リリース）
 ```text
 OCRft 首次登陆 Mac App Store：
 • 支持表格、标题、列表结构化输出的完全离线 OCR（Markdown / HTML / 纯文本）
@@ -216,27 +216,27 @@ OCRft 首次登陆 Mac App Store：
 
 ## 5. 中国語 繁体字（`zh-Hant`）
 
-### 名稱（30文字以内）
+### アプリ名（30文字以内）
 ```text
 OCRft
 ```
 
-### 副標題（30文字以内 / 21文字）
+### サブタイトル（30文字以内 / 21文字）
 ```text
 離線OCR：表格與排版一鍵轉Markdown
 ```
 
-### 宣傳文字（170文字以内 / 77文字）
+### プロモーションテキスト（170文字以内 / 77文字）
 ```text
 常駐 macOS 選單列的完全離線 OCR 工具。保留表格、標題與清單結構，快速轉換為 Markdown / HTML / 純文字，並支援所見即所得的富文本預覽編輯。
 ```
 
-### 關鍵字（100文字以内 / 58文字）
+### キーワード（100文字以内 / 58文字）
 ```text
 OCR,文字辨識,圖片轉文字,表格辨識,Markdown,HTML,選單列,剪貼簿,截圖,離線,結構化,富文本,快速鍵
 ```
 
-### 描述（4,000文字以内）
+### 概要（4,000文字以内）
 ```text
 OCRft 是一款常駐 macOS 選單列的完全離線 OCR（文字辨識）效率工具。
 透過 Apple Vision 框架於本機高速辨識，不僅擷取文字，還能智慧還原表格、標題、清單與段落結構，一鍵輸出整潔的 Markdown、HTML 或純文字。
@@ -264,7 +264,7 @@ OCRft 是一款常駐 macOS 選單列的完全離線 OCR（文字辨識）效率
 支援繁體中文、簡體中文、日語、英語與韓語，於設定中切換後無需重新啟動即可生效。
 ```
 
-### 此版本的新增內容
+### このバージョンの最新情報（初回リリース）
 ```text
 OCRft 首次於 Mac App Store 推出：
 • 支援表格、標題、清單結構化輸出的完全離線 OCR（Markdown / HTML / 純文字）
@@ -277,27 +277,27 @@ OCRft 首次於 Mac App Store 推出：
 
 ## 6. 韓国語（`ko`）
 
-### 이름（30文字以内）
+### アプリ名（30文字以内）
 ```text
 OCRft
 ```
 
-### 부제（30文字以内 / 20文字）
+### サブタイトル（30文字以内 / 20文字）
 ```text
 표·문서 구조 그대로, 오프라인 OCR
 ```
 
-### 프로모션 텍스트（170文字以内 / 94文字）
+### プロモーションテキスト（170文字以内 / 94文字）
 ```text
 macOS 메뉴 막대에 상주하는 완전 오프라인 OCR 유틸리티. 표·제목·목록 구조를 유지한 채 Markdown / HTML / 텍스트로 변환하고 미리보기에서 바로 편집·복사하세요.
 ```
 
-### 키워드（100文字以内 / 61文字）
+### キーワード（100文字以内 / 61文字）
 ```text
 OCR,문자인식,텍스트추출,이미지텍스트,Markdown,HTML,표인식,메뉴막대,클립보드,스크린샷,오프라인,단축키
 ```
 
-### 설명（4,000文字以内）
+### 概要（4,000文字以内）
 ```text
 OCRft는 macOS 메뉴 막대에 가볍게 상주하는 완전 오프라인 OCR(문자 인식) 유틸리티입니다.
 Apple의 Vision 프레임워크를 사용해 기기 내에서 스크린샷과 이미지를 분석하고, 표(테이블)·제목·목록·단락 같은 레이아웃 구조를 유지한 깔끔한 Markdown, HTML, 일반 텍스트로 변환합니다.
@@ -325,7 +325,7 @@ Markdown / HTML 출력 시 고정폭 소스 편집과 렌더링 미리보기 편
 한국어, 일본어, 영어, 중국어(간체/번체)를 지원하며 설정에서 재시작 없이 즉시 언어를 전환할 수 있습니다.
 ```
 
-### 이 버전의 새로운 기능
+### このバージョンの最新情報（初回リリース）
 ```text
 OCRft Mac App Store 첫 출시:
 • 표·제목·목록 구조를 유지하는 완전 오프라인 OCR(Markdown / HTML / 일반 텍스트 출력)
