@@ -194,7 +194,8 @@ public struct LayoutAnalyzer: Sendable {
         guard !blocks.isEmpty else { return [] }
         let averageHeight = blocks.map(\.boundingBox.height).reduce(0, +) / CGFloat(blocks.count)
         // 通常の単語スペースは同一セグメントに結合し、明確な空白ギャップを列区切りとみなす
-        let mergeGapThreshold = max(averageHeight * 0.65, 0.015)
+        // （横長表画像で列間パディングが過度に結合されないよう、高さ比 0.45 を基準とする）
+        let mergeGapThreshold = max(averageHeight * 0.45, 0.015)
 
         var segments: [HorizontalSegment] = []
         var currentBlocks: [RecognizedBlock] = [blocks[0]]
@@ -258,20 +259,46 @@ public struct LayoutAnalyzer: Sendable {
 
                     if nextLine.segments.count >= 2 {
                         endIndex += 1
-                    } else if endIndex + 2 < lines.count && lines[endIndex + 2].segments.count >= 2 {
-                        // 表途中で空セルが多く 1 セグメントのみになった行は、幅が表全体幅の 65% 未満なら表内行として許容する
-                        let candidateSpan = nextLine.maxX - nextLine.minX
-                        let tableSpan = max(currentLine.maxX, lines[endIndex + 2].maxX)
-                            - min(currentLine.minX, lines[endIndex + 2].minX)
-                        let nextGap = lines[endIndex + 2].minY - nextLine.maxY
-                        if tableSpan > 0 && candidateSpan < tableSpan * 0.65 && nextGap <= maxAllowedGap {
-                            endIndex += 1
-                        } else {
-                            break
-                        }
-                    } else {
+                        continue
+                    }
+
+                    // 1 セグメント行の場合は、複数行セルの途中行または表末尾セルの折り返し行か判定する
+                    let currentTableLines = Array(lines[index...endIndex])
+                    let tableMinX = currentTableLines.map(\.minX).min() ?? 0
+                    let tableMaxX = currentTableLines.map(\.maxX).max() ?? 0
+                    let tableAvgFontHeight = averageFontHeight(of: currentTableLines)
+
+                    guard isPlausibleSingleSegmentTableLine(
+                        nextLine,
+                        tableMinX: tableMinX,
+                        tableMaxX: tableMaxX,
+                        tableAvgFontHeight: tableAvgFontHeight
+                    ) else {
                         break
                     }
+
+                    // パターン A: 後続に 2 セグメント以上の行が存在する連続 1 セグメント行群（最大 8 行先まで先読み）
+                    if hasUpcomingMultiSegmentTableLine(
+                        in: lines,
+                        from: endIndex + 1,
+                        tableMinX: tableMinX,
+                        tableMaxX: tableMaxX,
+                        tableAvgFontHeight: tableAvgFontHeight
+                    ) {
+                        endIndex += 1
+                        continue
+                    }
+
+                    // パターン B: 表末尾の複数行セルに属する折り返し・続き行
+                    if isTrailingTableCellContinuation(
+                        nextLine,
+                        after: currentTableLines
+                    ) {
+                        endIndex += 1
+                        continue
+                    }
+
+                    break
                 }
 
                 let candidateLines = Array(lines[index...endIndex])
@@ -297,33 +324,228 @@ public struct LayoutAnalyzer: Sendable {
         return sections
     }
 
-    /// 連続する複数列候補行から列トラックを推定し、2 列以上 × 2 行以上の表グリッドを構築する
+    /// 行群の平均推定フォント高さを算出する
+    /// - Parameter lines: 対象の行クラスタ配列
+    /// - Returns: 平均推定フォント高さ
+    private func averageFontHeight(of lines: [LineCluster]) -> CGFloat {
+        let blocks = lines.flatMap(\.blocks)
+        guard !blocks.isEmpty else { return 0.02 }
+        return blocks.map(\.estimatedFontHeight).reduce(0, +) / CGFloat(blocks.count)
+    }
+
+    /// 1 セグメントのみの行が表内のセル行候補として妥当かどうかを判定する
+    /// - Parameter line: 判定対象の 1 セグメント行
+    /// - Parameter tableMinX: 現在の表候補の左端 X 座標
+    /// - Parameter tableMaxX: 現在の表候補の右端 X 座標
+    /// - Parameter tableAvgFontHeight: 現在の表候補の平均フォント高さ
+    /// - Returns: 表内セル行の候補として妥当な場合は true
+    private func isPlausibleSingleSegmentTableLine(
+        _ line: LineCluster,
+        tableMinX: CGFloat,
+        tableMaxX: CGFloat,
+        tableAvgFontHeight: CGFloat
+    ) -> Bool {
+        guard let segment = line.segments.first, line.segments.count == 1 else {
+            return false
+        }
+        let tableSpan = tableMaxX - tableMinX
+        guard tableSpan > 0 else { return false }
+
+        // 表全体幅の 65% 未満であり、表の水平範囲内に収まること
+        let candidateSpan = segment.maxX - segment.minX
+        guard candidateSpan < tableSpan * 0.65 else {
+            return false
+        }
+        guard segment.minX >= tableMinX - 0.03 && segment.maxX <= tableMaxX + 0.03 else {
+            return false
+        }
+        // 見出しサイズの行は表内セル行とみなさない
+        if line.averageFontHeight >= tableAvgFontHeight * headingScaleThreshold {
+            return false
+        }
+        return true
+    }
+
+    /// 連続する 1 セグメント行群の先に、表の続きとなる 2 セグメント以上の行が存在するか先読み確認する
+    /// - Parameter lines: 全体の行クラスタ配列
+    /// - Parameter startIndex: 先読みを開始する 1 セグメント行のインデックス
+    /// - Parameter tableMinX: 現在の表候補の左端 X 座標
+    /// - Parameter tableMaxX: 現在の表候補の右端 X 座標
+    /// - Parameter tableAvgFontHeight: 現在の表候補の平均フォント高さ
+    /// - Returns: 許容範囲内で 2 セグメント以上の表行へ到達できる場合は true
+    private func hasUpcomingMultiSegmentTableLine(
+        in lines: [LineCluster],
+        from startIndex: Int,
+        tableMinX: CGFloat,
+        tableMaxX: CGFloat,
+        tableAvgFontHeight: CGFloat
+    ) -> Bool {
+        // 1 セルの折り返し行数として現実的な上限まで先読みする
+        let maxSingleSegmentRun = 8
+        var cursor = startIndex
+        var singleSegmentCount = 0
+
+        while cursor < lines.count && singleSegmentCount <= maxSingleSegmentRun {
+            let previousLine = lines[cursor - 1]
+            let candidate = lines[cursor]
+            let gap = candidate.minY - previousLine.maxY
+            let maxAllowedGap = max(previousLine.averageHeight, candidate.averageHeight) * 3.5
+
+            if gap > maxAllowedGap {
+                return false
+            }
+
+            if candidate.segments.count >= 2 {
+                // 後続の複数列行も表の水平領域と重なっていることを確認する
+                let horizontalOverlap = min(candidate.maxX, tableMaxX) - max(candidate.minX, tableMinX)
+                return horizontalOverlap > 0
+            }
+
+            guard isPlausibleSingleSegmentTableLine(
+                candidate,
+                tableMinX: tableMinX,
+                tableMaxX: tableMaxX,
+                tableAvgFontHeight: tableAvgFontHeight
+            ) else {
+                return false
+            }
+
+            singleSegmentCount += 1
+            cursor += 1
+        }
+
+        return false
+    }
+
+    /// 後ろに複数列行が続かない 1 セグメント行が、表末尾セルの折り返し・続き行であるか判定する
+    /// - Parameter nextLine: 判定対象の 1 セグメント行
+    /// - Parameter currentTableLines: これまでに取り込んだ表候補行配列
+    /// - Returns: 表末尾セルの続き行として取り込むべき場合は true
+    private func isTrailingTableCellContinuation(
+        _ nextLine: LineCluster,
+        after currentTableLines: [LineCluster]
+    ) -> Bool {
+        guard let segment = nextLine.segments.first,
+              let lastLine = currentTableLines.last else {
+            return false
+        }
+        // 箇条書きリスト行は表末尾の続きセルとして誤吸収しない
+        let trimmedText = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if stripListMarker(from: trimmedText) != nil {
+            return false
+        }
+
+        let tracks = buildColumnTracks(from: currentTableLines)
+        guard tracks.count >= 2 else { return false }
+
+        let trackRanges = tracks.map { ($0.minX, $0.maxX) }
+        let targetColumn = bestColumnIndex(for: segment, in: trackRanges)
+        let targetTrack = tracks[targetColumn]
+
+        // 対象セグメントが 1 つの列トラック内に収まり、他列へ大きくはみ出さないことを確認する
+        let horizontalMargin: CGFloat = 0.025
+        guard segment.minX >= targetTrack.minX - horizontalMargin,
+              segment.maxX <= targetTrack.maxX + horizontalMargin else {
+            return false
+        }
+        for (otherIndex, otherTrack) in tracks.enumerated() where otherIndex != targetColumn {
+            let otherOverlap = min(segment.maxX, otherTrack.maxX) - max(segment.minX, otherTrack.minX)
+            if otherOverlap > 0.01 {
+                return false
+            }
+        }
+
+        // 直前行と垂直方向に重なっている（縦中央揃えの複数行セル末尾等）場合は確実に表内
+        if nextLine.minY < lastLine.maxY - 0.001 {
+            return true
+        }
+
+        // 同一列の直近セグメントとの垂直間隔がセル内行間レベルに密接しているか確認する
+        let sameColumnSegments = currentTableLines.flatMap { line in
+            line.segments.filter { bestColumnIndex(for: $0, in: trackRanges) == targetColumn }
+        }
+        guard let lastSameColumnSegment = sameColumnSegments.max(by: { $0.maxY < $1.maxY }) else {
+            return false
+        }
+
+        let sameColumnGap = nextLine.minY - lastSameColumnSegment.maxY
+        let refHeight = max(nextLine.averageHeight, lastSameColumnSegment.height, 0.001)
+        var maxIntraCellGap = max(refHeight * 0.85, 0.015)
+
+        // 表内の既存行間ギャップが判明している場合は、それより明確に狭い間隔に限定する
+        let entries = makeTableLineEntries(from: currentTableLines, trackRanges: trackRanges)
+        let initialBands = mergeVerticallyOverlappingEntries(entries)
+        if let interRowGap = estimateTypicalInterRowGap(from: initialBands) {
+            maxIntraCellGap = min(maxIntraCellGap, max(interRowGap * 0.65, refHeight * 0.45))
+        }
+
+        return sameColumnGap <= maxIntraCellGap
+    }
+
+    /// 連続する複数列候補行から列トラックと論理行を推定し、2 列以上 × 2 行以上の表グリッドを構築する
     /// - Parameter candidateLines: 表候補の連続行配列
     /// - Returns: 表条件を満たす場合は 2 次元文字列配列（先頭行がヘッダ）、満たさない場合は nil
     private func extractTableGrid(from candidateLines: [LineCluster]) -> [[String]]? {
         guard candidateLines.count >= 2 else { return nil }
 
-        // 全セグメントの X 座標区間から水平重なりベースの列トラックを構築する
+        // 1. 全セグメントの X 座標区間から水平重なりベースの列トラックを構築する
+        let sortedTracks = buildColumnTracks(from: candidateLines)
+        guard sortedTracks.count >= 2 else { return nil }
+
+        let trackRanges = sortedTracks.map { ($0.minX, $0.maxX) }
+        let entries = makeTableLineEntries(from: candidateLines, trackRanges: trackRanges)
+
+        // 2. 複数行セル（縦中央揃え・上揃え・下揃え）を考慮し、論理行（テーブルの 1 行）へ統合する
+        let logicalRows = groupIntoLogicalRows(entries: entries, columnCount: sortedTracks.count)
+        guard logicalRows.count >= 2 else { return nil }
+
+        // 3. 各論理行・各列に属するセグメント群を折り返し判定付きでセル文字列へ変換する
+        let grid: [[String]] = logicalRows.map { row in
+            (0..<sortedTracks.count).map { columnIndex in
+                guard let cellSegments = row.segmentsByColumn[columnIndex], !cellSegments.isEmpty else {
+                    return ""
+                }
+                return combineCellSegments(cellSegments, columnRange: trackRanges[columnIndex])
+            }
+        }
+
+        // 4. 完全に空の列があれば除去し、2 列以上 × 2 行以上であることを最終検証する
+        let nonEmptyColumnIndices = (0..<sortedTracks.count).filter { colIndex in
+            grid.contains { !$0[colIndex].isEmpty }
+        }
+        guard nonEmptyColumnIndices.count >= 2 else { return nil }
+
+        let compactedGrid = grid.map { row in
+            nonEmptyColumnIndices.map { row[$0] }
+        }
+
+        let multiColumnRowCount = compactedGrid.filter { row in
+            row.filter { !$0.isEmpty }.count >= 2
+        }.count
+
+        guard compactedGrid.count >= 2, multiColumnRowCount >= 2 else {
+            return nil
+        }
+
+        return compactedGrid
+    }
+
+    /// 行クラスタ配列内の全セグメントから水平重なりベースの列トラック配列を構築する
+    /// - Parameter lines: 表候補の行クラスタ配列
+    /// - Returns: 左から右へ整列された ColumnTrack 配列
+    private func buildColumnTracks(from lines: [LineCluster]) -> [ColumnTrack] {
         struct IndexedSegment {
             let rowIndex: Int
             let segment: HorizontalSegment
         }
 
-        let allSegments: [IndexedSegment] = candidateLines.enumerated().flatMap { rowIndex, line in
+        let allSegments: [IndexedSegment] = lines.enumerated().flatMap { rowIndex, line in
             line.segments.map { IndexedSegment(rowIndex: rowIndex, segment: $0) }
         }.sorted { lhs, rhs in
             if abs(lhs.segment.minX - rhs.segment.minX) > 0.0001 {
                 return lhs.segment.minX < rhs.segment.minX
             }
             return lhs.segment.maxX < rhs.segment.maxX
-        }
-
-        struct ColumnTrack {
-            var minX: CGFloat
-            var maxX: CGFloat
-            var occupiedRows: Set<Int>
-
-            var centerX: CGFloat { (minX + maxX) / 2.0 }
         }
 
         var tracks: [ColumnTrack] = []
@@ -357,46 +579,348 @@ public struct LayoutAnalyzer: Sendable {
             }
         }
 
-        // 列トラックを左から右へ整列する
-        let sortedTracks = tracks.sorted { $0.minX < $1.minX }
-        guard sortedTracks.count >= 2 else { return nil }
+        return tracks.sorted { $0.minX < $1.minX }
+    }
 
-        // 各行のセグメントを対応する列トラックへ配置する
-        var grid: [[String]] = Array(
-            repeating: Array(repeating: "", count: sortedTracks.count),
-            count: candidateLines.count
-        )
+    /// 各行クラスタ内のセグメントへ列インデックスを割り当てた TableLineEntry 配列を生成する
+    /// - Parameter lines: 表候補の行クラスタ配列
+    /// - Parameter trackRanges: 左から右へ整列された列トラック範囲配列
+    /// - Returns: 列割り当て済みの TableLineEntry 配列
+    private func makeTableLineEntries(
+        from lines: [LineCluster],
+        trackRanges: [(minX: CGFloat, maxX: CGFloat)]
+    ) -> [TableLineEntry] {
+        lines.map { line in
+            let cells = line.segments.map { segment in
+                TableCellSegment(
+                    column: bestColumnIndex(for: segment, in: trackRanges),
+                    segment: segment
+                )
+            }
+            return TableLineEntry(
+                minY: line.minY,
+                maxY: line.maxY,
+                averageFontHeight: line.averageFontHeight,
+                cells: cells
+            )
+        }
+    }
 
-        for (rowIndex, line) in candidateLines.enumerated() {
-            for segment in line.segments {
-                let targetColumn = bestColumnIndex(for: segment, in: sortedTracks.map { ($0.minX, $0.maxX) })
-                if grid[rowIndex][targetColumn].isEmpty {
-                    grid[rowIndex][targetColumn] = segment.text
-                } else {
-                    grid[rowIndex][targetColumn] = joinAdjacentTexts([grid[rowIndex][targetColumn], segment.text])
+    /// 表候補行エントリ群を 2 段階（垂直重なり統合 + 部分行バンドの近接吸収）で論理行配列へグルーピングする
+    /// - Parameter entries: 列割り当て済みの行エントリ配列
+    /// - Parameter columnCount: 推定された総列数
+    /// - Returns: Y 座標昇順に整列された論理行（LogicalTableRow）配列
+    private func groupIntoLogicalRows(
+        entries: [TableLineEntry],
+        columnCount: Int
+    ) -> [LogicalTableRow] {
+        guard !entries.isEmpty else { return [] }
+
+        // フェーズ 1: 垂直方向（Y 座標）に重なりを持つ行同士を行バンドへ統合する（縦中央揃え対応）
+        var bands = mergeVerticallyOverlappingEntries(entries)
+        guard bands.count >= 2 else { return bands }
+
+        // フェーズ 2: アンカー行より占有列が少ない部分行バンドを、セル内行間レベルで密接な隣接行へ吸収する
+        let maxOccupiedColumns = bands.map { $0.occupiedColumns.count }.max() ?? columnCount
+        let typicalInterRowGap = estimateTypicalInterRowGap(from: bands)
+
+        var didMerge = true
+        while didMerge && bands.count >= 2 {
+            didMerge = false
+
+            var bestMerge: (sourceIndex: Int, targetIndex: Int, gap: CGFloat)?
+
+            for index in bands.indices {
+                let candidate = bands[index]
+                // 全列（最大占有列数）が揃っている完全行は部分行として吸収しない
+                guard candidate.occupiedColumns.count < maxOccupiedColumns else {
+                    continue
+                }
+
+                // 直前行への吸収候補を評価する
+                if index > 0 {
+                    let prevBand = bands[index - 1]
+                    if let gap = partialBandMergeGap(
+                        source: candidate,
+                        target: prevBand,
+                        sourceIsBelow: true,
+                        typicalInterRowGap: typicalInterRowGap
+                    ) {
+                        if bestMerge == nil || gap < bestMerge!.gap {
+                            bestMerge = (sourceIndex: index, targetIndex: index - 1, gap: gap)
+                        }
+                    }
+                }
+
+                // 直後行への吸収候補を評価する
+                if index + 1 < bands.count {
+                    let nextBand = bands[index + 1]
+                    if let gap = partialBandMergeGap(
+                        source: candidate,
+                        target: nextBand,
+                        sourceIsBelow: false,
+                        typicalInterRowGap: typicalInterRowGap
+                    ) {
+                        if bestMerge == nil || gap < bestMerge!.gap {
+                            bestMerge = (sourceIndex: index, targetIndex: index + 1, gap: gap)
+                        }
+                    }
+                }
+            }
+
+            if let merge = bestMerge {
+                let sourceBand = bands[merge.sourceIndex]
+                bands[merge.targetIndex].merge(with: sourceBand)
+                bands.remove(at: merge.sourceIndex)
+                didMerge = true
+            }
+        }
+
+        return bands
+    }
+
+    /// 垂直方向に重なりを持つ行エントリ同士を同一の行バンド（LogicalTableRow）へ統合する
+    /// - Parameter entries: Y 座標昇順の行エントリ配列
+    /// - Returns: 垂直重なり統合済みの LogicalTableRow 配列
+    private func mergeVerticallyOverlappingEntries(_ entries: [TableLineEntry]) -> [LogicalTableRow] {
+        let sortedEntries = entries.sorted { $0.minY < $1.minY }
+        var bands: [LogicalTableRow] = []
+        let overlapEpsilon: CGFloat = 0.001
+
+        for entry in sortedEntries {
+            let entryRow = LogicalTableRow(entry: entry)
+            guard var lastBand = bands.last else {
+                bands.append(entryRow)
+                continue
+            }
+
+            let hasVerticalOverlap = entry.minY < lastBand.maxY - overlapEpsilon
+            if hasVerticalOverlap {
+                // 2 列以上で同列衝突かつ同列セグメント間に隙間がある場合は、別行同士のかすれとみなして分離する
+                let conflictingColumns = lastBand.occupiedColumns.intersection(entryRow.occupiedColumns)
+                let separatedConflicts = conflictingColumns.filter { col in
+                    guard let prevMaxY = lastBand.segmentsByColumn[col]?.map(\.maxY).max(),
+                          let nextMinY = entryRow.segmentsByColumn[col]?.map(\.minY).min() else {
+                        return false
+                    }
+                    return nextMinY >= prevMaxY - overlapEpsilon
+                }
+                if separatedConflicts.count < 2 {
+                    lastBand.merge(with: entryRow)
+                    bands[bands.count - 1] = lastBand
+                    continue
+                }
+            }
+
+            bands.append(entryRow)
+        }
+
+        return bands
+    }
+
+    /// 複数列が揃った隣接アンカー行バンド間の垂直ギャップから、表の典型的な行間パディングを推定する
+    /// - Parameter bands: 行バンド配列
+    /// - Returns: 推定された論理行間ギャップ（推定不能な場合は nil）
+    private func estimateTypicalInterRowGap(from bands: [LogicalTableRow]) -> CGFloat? {
+        guard bands.count >= 2 else { return nil }
+        let maxColumns = bands.map { $0.occupiedColumns.count }.max() ?? 0
+        let anchorThreshold = max(2, maxColumns)
+
+        var gaps: [CGFloat] = []
+        for idx in 0..<(bands.count - 1) {
+            let current = bands[idx]
+            let next = bands[idx + 1]
+            if current.occupiedColumns.count >= anchorThreshold && next.occupiedColumns.count >= anchorThreshold {
+                let gap = next.minY - current.maxY
+                if gap > 0 {
+                    gaps.append(gap)
                 }
             }
         }
 
-        // 完全に空の列があれば除去し、2 列以上 × 2 行以上であることを最終検証する
-        let nonEmptyColumnIndices = (0..<sortedTracks.count).filter { colIndex in
-            grid.contains { !$0[colIndex].isEmpty }
-        }
-        guard nonEmptyColumnIndices.count >= 2 else { return nil }
+        guard !gaps.isEmpty else { return nil }
+        let sortedGaps = gaps.sorted()
+        return sortedGaps[sortedGaps.count / 2]
+    }
 
-        let compactedGrid = grid.map { row in
-            nonEmptyColumnIndices.map { row[$0] }
-        }
+    /// 部分行バンドを隣接する対象バンドへ吸収可能かを判定し、可能な場合は評価用ギャップを返す
+    /// - Parameter source: 吸収候補の部分行バンド
+    /// - Parameter target: 吸収先の隣接バンド
+    /// - Parameter sourceIsBelow: source が target の下側にある場合は true、上側にある場合は false
+    /// - Parameter typicalInterRowGap: 表内の推定論理行間ギャップ（存在しない場合は nil）
+    /// - Returns: 吸収可能な場合は正のギャップ値（0 以上）、不可能な場合は nil
+    private func partialBandMergeGap(
+        source: LogicalTableRow,
+        target: LogicalTableRow,
+        sourceIsBelow: Bool,
+        typicalInterRowGap: CGFloat?
+    ) -> CGFloat? {
+        let isStrictSubset = source.occupiedColumns.isSubset(of: target.occupiedColumns)
+            && source.occupiedColumns.count < target.occupiedColumns.count
+        let isDisjoint = source.occupiedColumns.isDisjoint(with: target.occupiedColumns)
+            && source.occupiedColumns.count <= target.occupiedColumns.count
 
-        let multiColumnRowCount = compactedGrid.filter { row in
-            row.filter { !$0.isEmpty }.count >= 2
-        }.count
-
-        guard compactedGrid.count >= 2, multiColumnRowCount >= 2 else {
+        guard isStrictSubset || isDisjoint else {
             return nil
         }
 
-        return compactedGrid
+        // 共通列がある場合は共通列の最も近いセグメント間ギャップで距離を測る
+        let sharedColumns = source.occupiedColumns.intersection(target.occupiedColumns)
+        let measuredGap: CGFloat
+        if !sharedColumns.isEmpty {
+            var minSharedGap = CGFloat.greatestFiniteMagnitude
+            for col in sharedColumns {
+                guard let sourceSegs = source.segmentsByColumn[col],
+                      let targetSegs = target.segmentsByColumn[col] else {
+                    continue
+                }
+                let gap: CGFloat
+                if sourceIsBelow {
+                    let sourceTop = sourceSegs.map(\.minY).min() ?? source.minY
+                    let targetBottom = targetSegs.map(\.maxY).max() ?? target.maxY
+                    gap = sourceTop - targetBottom
+                } else {
+                    let targetTop = targetSegs.map(\.minY).min() ?? target.minY
+                    let sourceBottom = sourceSegs.map(\.maxY).max() ?? source.maxY
+                    gap = targetTop - sourceBottom
+                }
+                minSharedGap = min(minSharedGap, gap)
+            }
+            measuredGap = minSharedGap
+        } else {
+            measuredGap = sourceIsBelow ? (source.minY - target.maxY) : (target.minY - source.maxY)
+        }
+
+        let refHeight = max(source.averageFontHeight, target.averageFontHeight, 0.001)
+        var maxAllowedGap: CGFloat
+        if isDisjoint {
+            // 別列同士の非重なり結合は縦中央揃えの微細ズレ救済に限定する
+            maxAllowedGap = max(refHeight * 0.35, 0.01)
+        } else {
+            maxAllowedGap = max(refHeight * 0.70, 0.015)
+        }
+
+        if let interRowGap = typicalInterRowGap {
+            maxAllowedGap = min(maxAllowedGap, max(interRowGap * 0.65, refHeight * 0.45))
+        }
+
+        guard measuredGap <= maxAllowedGap else {
+            return nil
+        }
+
+        return max(measuredGap, 0)
+    }
+
+    /// 同一セル（同一論理行・同一列）に属する複数セグメントを、折り返し判定付きで 1 つのセル文字列へ結合する
+    /// - Parameter segments: 対象セル内のセグメント配列
+    /// - Parameter columnRange: 対象列トラックの (minX, maxX) 範囲
+    /// - Returns: 自動折り返しを結合し、意図的改行を `\n` で保持したセル文字列
+    private func combineCellSegments(
+        _ segments: [HorizontalSegment],
+        columnRange: (minX: CGFloat, maxX: CGFloat)
+    ) -> String {
+        guard !segments.isEmpty else { return "" }
+        let sorted = segments.sorted { lhs, rhs in
+            if abs(lhs.minY - rhs.minY) > 0.0001 {
+                return lhs.minY < rhs.minY
+            }
+            return lhs.minX < rhs.minX
+        }
+
+        // 同一セル内で同じ高さ帯に横並びとなった断片があれば 1 行セグメントへ統合する
+        var cellLines: [HorizontalSegment] = []
+        for seg in sorted {
+            if let last = cellLines.last {
+                let refHeight = max(last.height, seg.height, 0.001)
+                let centerYDiff = abs(last.centerY - seg.centerY)
+                if centerYDiff <= refHeight * rowClusteringThresholdRatio {
+                    let ordered = [last, seg].sorted { $0.minX < $1.minX }
+                    let merged = HorizontalSegment(
+                        text: joinAdjacentTexts(ordered.map(\.text)),
+                        minX: min(last.minX, seg.minX),
+                        maxX: max(last.maxX, seg.maxX),
+                        minY: min(last.minY, seg.minY),
+                        maxY: max(last.maxY, seg.maxY)
+                    )
+                    cellLines[cellLines.count - 1] = merged
+                    continue
+                }
+            }
+            cellLines.append(seg)
+        }
+
+        guard let first = cellLines.first else { return "" }
+        var logicalLines: [String] = [first.text.trimmingCharacters(in: .whitespacesAndNewlines)]
+        var previousSegment = first
+
+        for nextSegment in cellLines.dropFirst() {
+            let nextText = nextSegment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !nextText.isEmpty else { continue }
+
+            if isSoftWrappedCellContinuation(
+                from: previousSegment,
+                to: nextSegment,
+                columnRange: columnRange
+            ), let lastText = logicalLines.popLast() {
+                logicalLines.append(joinAdjacentTexts([lastText, nextText]))
+            } else {
+                logicalLines.append(nextText)
+            }
+            previousSegment = nextSegment
+        }
+
+        return logicalLines.joined(separator: "\n")
+    }
+
+    /// セル内の連続する 2 行が列幅による自動折り返し（ソフトラップ）か意図的な改行かを判定する
+    /// - Parameter previousSegment: セル内の直前行セグメント
+    /// - Parameter nextSegment: セル内の次行セグメント
+    /// - Parameter columnRange: 対象列トラックの (minX, maxX) 範囲
+    /// - Returns: 自動折り返しと判定された場合は true、意図的な改行の場合は false
+    private func isSoftWrappedCellContinuation(
+        from previousSegment: HorizontalSegment,
+        to nextSegment: HorizontalSegment,
+        columnRange: (minX: CGFloat, maxX: CGFloat)
+    ) -> Bool {
+        let prevText = previousSegment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nextText = nextSegment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prevText.isEmpty, !nextText.isEmpty else {
+            return false
+        }
+
+        // 1. 前の行が文末終端記号で完結していれば意図的な改行とみなす
+        if endsWithSentenceTerminator(prevText) {
+            return false
+        }
+
+        let prevHeight = max(previousSegment.height, 0.001)
+        let nextHeight = max(nextSegment.height, 0.001)
+        let referenceHeight = max(prevHeight, nextHeight)
+
+        // 2. セル内の連続行間が許容範囲内であること
+        let verticalGap = nextSegment.minY - previousSegment.maxY
+        guard verticalGap <= referenceHeight * 0.75 else {
+            return false
+        }
+
+        // 3. 文字サイズが大きく異ならないこと（小文字のみや 1 文字折り返しの差は許容）
+        let heightRatio = min(prevHeight, nextHeight) / referenceHeight
+        guard heightRatio >= 0.60 else {
+            return false
+        }
+
+        // 4. 列コンテナ幅に対する到達率と右余白から、次行の先頭単位が収まらなかったか判定する
+        let columnMinX = min(columnRange.minX, previousSegment.minX)
+        let columnMaxX = max(columnRange.maxX, previousSegment.maxX)
+        let columnWidth = max(columnMaxX - columnMinX, previousSegment.width, 0.001)
+        let fillRatio = (previousSegment.maxX - columnMinX) / columnWidth
+        guard fillRatio >= 0.60 else {
+            return false
+        }
+
+        let remainingRightSpace = max(0, columnMaxX - previousSegment.maxX)
+        let leadingUnitWidth = estimateLeadingUnitWidth(width: nextSegment.width, text: nextText)
+        return remainingRightSpace < leadingUnitWidth * 1.35
     }
 
     /// セグメントに最も適合する列トラックのインデックスを求める
@@ -726,8 +1250,16 @@ public struct LayoutAnalyzer: Sendable {
     /// - Parameter text: 次行のトリム済みテキスト
     /// - Returns: 正規化 X 座標系における先頭単位の推定幅
     private func estimateLeadingUnitWidth(of line: LineCluster, text: String) -> CGFloat {
+        estimateLeadingUnitWidth(width: line.width, text: text)
+    }
+
+    /// 折り返し判定のため、対象幅とテキストから先頭文字（日本語）または先頭単語（英数）の推定表示幅を算出する
+    /// - Parameter width: 対象行またはセグメントの正規化水平幅
+    /// - Parameter text: トリム済みテキスト
+    /// - Returns: 正規化 X 座標系における先頭単位の推定幅
+    private func estimateLeadingUnitWidth(width: CGFloat, text: String) -> CGFloat {
         let charCount = max(text.count, 1)
-        let avgCharWidth = max(line.width / CGFloat(charCount), 0.015)
+        let avgCharWidth = max(width / CGFloat(charCount), 0.01)
 
         if let firstScalar = text.unicodeScalars.first, isCJKCharacter(firstScalar) {
             // 日本語は 1〜1.5 文字分を折り返し最小単位として見積もる
@@ -822,7 +1354,7 @@ public struct LayoutAnalyzer: Sendable {
                 guard let header = rows.first else { return "" }
                 var lines: [String] = ["<table>", "  <thead>", "    <tr>"]
                 for cell in header {
-                    lines.append("      <th>\(Self.escapeHTML(cell))</th>")
+                    lines.append("      <th>\(Self.escapeHTMLTableCell(cell))</th>")
                 }
                 lines.append("    </tr>")
                 lines.append("  </thead>")
@@ -830,7 +1362,7 @@ public struct LayoutAnalyzer: Sendable {
                 for row in rows.dropFirst() {
                     lines.append("    <tr>")
                     for cell in row {
-                        lines.append("      <td>\(Self.escapeHTML(cell))</td>")
+                        lines.append("      <td>\(Self.escapeHTMLTableCell(cell))</td>")
                     }
                     lines.append("    </tr>")
                 }
@@ -864,7 +1396,9 @@ public struct LayoutAnalyzer: Sendable {
         sections.map { section -> String in
             switch section {
             case .table(let rows):
-                return rows.map { $0.joined(separator: "\t") }.joined(separator: "\n")
+                return rows.map { row in
+                    row.map(Self.normalizePlainTextTableCell).joined(separator: "\t")
+                }.joined(separator: "\n")
 
             case .heading(let text):
                 return text
@@ -893,6 +1427,29 @@ public struct LayoutAnalyzer: Sendable {
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "'", with: "&#39;")
+    }
+
+    /// HTML テーブルセル内の特殊文字をエスケープし、改行を `<br>` タグへ変換する
+    /// - Parameter text: セル文字列
+    /// - Returns: HTML テーブルセル用にエスケープおよび改行変換された文字列
+    public static func escapeHTMLTableCell(_ text: String) -> String {
+        let normalized = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        return normalized
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { escapeHTML(String($0)) }
+            .joined(separator: "<br>")
+    }
+
+    /// Plain Text（TSV）テーブルセル内の改行を半角スペースへ正規化する
+    /// - Parameter text: セル文字列
+    /// - Returns: 1 行の TSV セルとして安全な文字列
+    public static func normalizePlainTextTableCell(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
     }
 
     /// Markdown テーブルセル内のパイプ文字および改行をエスケープする
@@ -957,6 +1514,106 @@ internal struct HorizontalSegment: Sendable, Equatable {
     let minY: CGFloat
     /// セグメント下端 Y 座標
     let maxY: CGFloat
+
+    /// セグメントの水平幅
+    /// - Returns: maxX - minX の幅
+    var width: CGFloat { max(0, maxX - minX) }
+
+    /// セグメントの垂直高さ
+    /// - Returns: maxY - minY の高さ
+    var height: CGFloat { max(0, maxY - minY) }
+
+    /// セグメントの中心 Y 座標
+    /// - Returns: (minY + maxY) / 2
+    var centerY: CGFloat { (minY + maxY) / 2.0 }
+}
+
+/// 表解析における推定列トラックを表す内部構造体
+private struct ColumnTrack {
+    /// 列トラックの左端 X 座標
+    var minX: CGFloat
+    /// 列トラックの右端 X 座標
+    var maxX: CGFloat
+    /// この列を占有している入力行インデックス集合
+    var occupiedRows: Set<Int>
+
+    /// 列トラックの中心 X 座標
+    /// - Returns: (minX + maxX) / 2
+    var centerX: CGFloat { (minX + maxX) / 2.0 }
+}
+
+/// 列インデックスが割り当てられた表内セルセグメントを表す内部構造体
+private struct TableCellSegment {
+    /// 割り当てられた列インデックス（0 始まり）
+    let column: Int
+    /// 該当セグメントの幾何・テキスト情報
+    let segment: HorizontalSegment
+}
+
+/// 列割り当て済みの 1 行クラスタを表す内部構造体
+private struct TableLineEntry {
+    /// 行の上端 Y 座標
+    let minY: CGFloat
+    /// 行の下端 Y 座標
+    let maxY: CGFloat
+    /// 行の平均推定フォント高さ
+    let averageFontHeight: CGFloat
+    /// 行内に含まれる列割り当て済みセルセグメント配列
+    let cells: [TableCellSegment]
+}
+
+/// 複数行セルを統合した表の 1 論理行を表す内部構造体
+private struct LogicalTableRow {
+    /// 列インデックスごとのセルセグメント配列
+    var segmentsByColumn: [Int: [HorizontalSegment]]
+    /// 論理行の上端 Y 座標
+    var minY: CGFloat
+    /// 論理行の下端 Y 座標
+    var maxY: CGFloat
+    /// 論理行に含まれる行エントリのフォント高さ合計
+    private var fontHeightSum: CGFloat
+    /// 論理行に含まれる行エントリ数
+    private var entryCount: Int
+
+    /// 1 つの TableLineEntry から論理行を初期化する
+    /// - Parameter entry: 初期化する行エントリ
+    /// - Returns: 初期化された LogicalTableRow インスタンス
+    init(entry: TableLineEntry) {
+        var map: [Int: [HorizontalSegment]] = [:]
+        for cell in entry.cells {
+            map[cell.column, default: []].append(cell.segment)
+        }
+        self.segmentsByColumn = map
+        self.minY = entry.minY
+        self.maxY = entry.maxY
+        self.fontHeightSum = entry.averageFontHeight
+        self.entryCount = 1
+    }
+
+    /// この論理行が占有している列インデックス集合
+    /// - Returns: 非空の列インデックス Set
+    var occupiedColumns: Set<Int> {
+        Set(segmentsByColumn.keys)
+    }
+
+    /// 論理行の平均推定フォント高さ
+    /// - Returns: 平均フォント高さ
+    var averageFontHeight: CGFloat {
+        guard entryCount > 0 else { return 0.02 }
+        return fontHeightSum / CGFloat(entryCount)
+    }
+
+    /// 別の論理行バンドをこの論理行へ統合する
+    /// - Parameter other: 統合元の LogicalTableRow
+    mutating func merge(with other: LogicalTableRow) {
+        for (col, segments) in other.segmentsByColumn {
+            segmentsByColumn[col, default: []].append(contentsOf: segments)
+        }
+        minY = min(minY, other.minY)
+        maxY = max(maxY, other.maxY)
+        fontHeightSum += other.fontHeightSum
+        entryCount += other.entryCount
+    }
 }
 
 /// 行クラスタリング後の 1 行を表す内部構造体

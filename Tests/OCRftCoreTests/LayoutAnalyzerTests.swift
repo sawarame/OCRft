@@ -208,6 +208,8 @@ struct LayoutAnalyzerTests {
         #expect(doc.markdown.contains("a \\| b<br>c"))
         #expect(doc.html.contains("<th>Key &lt;A&amp;B&gt;</th>"))
         #expect(doc.html.contains("<td>&quot;quote&quot;</td>"))
+        #expect(doc.html.contains("<td>a | b<br>c</td>"))
+        #expect(doc.plainText.contains("a | b c"))
     }
 
     /// 画面幅で折り返された 2 行見出し（2 行目のボックス高さがディセンダ差でわずかに小さい場合を含む）が 1 つの見出しとして結合されることを検証する
@@ -280,5 +282,170 @@ struct LayoutAnalyzerTests {
 
         #expect(doc.structureType == .plain)
         #expect(doc.markdown == "画面幅の都合で右端まで到達して自動的に折り返された文章です。\nこちらは意図的に改行された次の行です。")
+    }
+
+    /// 縦中央揃え・複数行セル（2〜5 行折り返しと意図的改行の混在）を含む表が 1 つの表として復元されることを検証する
+    @Test("縦中央揃えと複数行セル（自動折り返し結合・意図的改行維持）の表復元")
+    func detectsVerticallyCenteredMultiLineCellTable() {
+        let blocks = [
+            // ヘッダ行
+            makeBlock("チェック項目", x: 0.03, y: 0.07, w: 0.11, h: 0.05),
+            makeBlock("基準", x: 0.24, y: 0.07, w: 0.20, h: 0.05),
+            makeBlock("現状", x: 0.59, y: 0.07, w: 0.13, h: 0.05),
+            makeBlock("判定", x: 0.93, y: 0.07, w: 0.04, h: 0.05),
+            // データ行 1（2 列目が 2 行折り返し、他列は縦中央揃え）
+            makeBlock("電子署名と検証", x: 0.03, y: 0.205, w: 0.15, h: 0.05),
+            makeBlock("Developer ID 署名と事前検証が必須", x: 0.24, y: 0.175, w: 0.32, h: 0.05),
+            makeBlock("（セキュリティ確認を通過）", x: 0.24, y: 0.235, w: 0.17, h: 0.045),
+            makeBlock("署名済みパッケージを配布済み", x: 0.59, y: 0.205, w: 0.28, h: 0.05),
+            makeBlock("OK", x: 0.93, y: 0.21, w: 0.035, h: 0.04),
+            // データ行 2（2 列目と 3 列目が 2 行折り返し、他列は縦中央揃え）
+            makeBlock("配布・更新管理", x: 0.03, y: 0.385, w: 0.18, h: 0.05),
+            makeBlock("安定した公開URL・継続メンテナン", x: 0.24, y: 0.355, w: 0.32, h: 0.048),
+            makeBlock("ス", x: 0.24, y: 0.415, w: 0.02, h: 0.048),
+            makeBlock("SemVer の Releases と", x: 0.59, y: 0.355, w: 0.25, h: 0.048),
+            makeBlock("example.com", x: 0.59, y: 0.415, w: 0.17, h: 0.042),
+            makeBlock("OK", x: 0.93, y: 0.385, w: 0.035, h: 0.045),
+            // データ行 3（2 列目が 5 行：自動折り返し + 意図的改行、3 列目も意図的改行、表末尾に 1 セグメント行が連続）
+            makeBlock("利用実績", x: 0.03, y: 0.65, w: 0.15, h: 0.05),
+            makeBlock("一般基準：75+ stars (or 30 forks / 30", x: 0.24, y: 0.53, w: 0.32, h: 0.05),
+            makeBlock("watchers)", x: 0.24, y: 0.59, w: 0.09, h: 0.045),
+            makeBlock("推奨基準（Self-Submission）：", x: 0.24, y: 0.65, w: 0.315, h: 0.048),
+            makeBlock("225+ stars (or 90 forks / 90", x: 0.24, y: 0.71, w: 0.25, h: 0.045),
+            makeBlock("watchers)", x: 0.24, y: 0.765, w: 0.09, h: 0.04),
+            makeBlock("0 stars / 0 forks / 0 watchers", x: 0.59, y: 0.625, w: 0.24, h: 0.04),
+            makeBlock("（作成日：2026-11-13）", x: 0.59, y: 0.68, w: 0.19, h: 0.045),
+            makeBlock("未達", x: 0.93, y: 0.65, w: 0.04, h: 0.05)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.structureType == .table)
+        #expect(doc.metadata.tableCount == 1)
+        #expect(doc.metadata.primaryTableRowCount == 4)
+        #expect(doc.metadata.primaryTableColumnCount == 4)
+
+        let expectedMarkdown = """
+        | チェック項目 | 基準 | 現状 | 判定 |
+        | --- | --- | --- | --- |
+        | 電子署名と検証 | Developer ID 署名と事前検証が必須（セキュリティ確認を通過） | 署名済みパッケージを配布済み | OK |
+        | 配布・更新管理 | 安定した公開URL・継続メンテナンス | SemVer の Releases と example.com | OK |
+        | 利用実績 | 一般基準：75+ stars (or 30 forks / 30 watchers)<br>推奨基準（Self-Submission）： 225+ stars (or 90 forks / 90 watchers) | 0 stars / 0 forks / 0 watchers<br>（作成日：2026-11-13） | 未達 |
+        """
+        #expect(doc.markdown == expectedMarkdown)
+        #expect(doc.html.contains("<td>一般基準：75+ stars (or 30 forks / 30 watchers)<br>推奨基準（Self-Submission）： 225+ stars (or 90 forks / 90 watchers)</td>"))
+        #expect(doc.html.contains("<td>0 stars / 0 forks / 0 watchers<br>（作成日：2026-11-13）</td>"))
+        // Plain Text（TSV）では 4 行構成を維持し、セル内改行が半角スペースへ正規化されること
+        let tsvLines = doc.plainText.components(separatedBy: "\n")
+        #expect(tsvLines.count == 4)
+        #expect(tsvLines[3].contains("0 stars / 0 forks / 0 watchers （作成日：2026-11-13）"))
+    }
+
+    /// 上揃え（vertical-align: top）の複数行セルを含む表が 1 つの表として復元されることを検証する
+    @Test("上揃え複数行セル表の復元と折り返し・意図的改行の判別")
+    func detectsTopAlignedMultiLineCellTable() {
+        let blocks = [
+            // ヘッダ行
+            makeBlock("機能", x: 0.04, y: 0.06, w: 0.16, h: 0.04),
+            makeBlock("詳細説明", x: 0.28, y: 0.06, w: 0.36, h: 0.04),
+            makeBlock("状態", x: 0.78, y: 0.06, w: 0.12, h: 0.04),
+            // 行 1（2 列目が 3 行：自動折り返し + 意図的改行、他列は上揃え）
+            makeBlock("自動解析", x: 0.04, y: 0.16, w: 0.16, h: 0.04),
+            makeBlock("画像内のレイアウト構造を解析して自動整", x: 0.28, y: 0.16, w: 0.42, h: 0.04),
+            makeBlock("形します。", x: 0.28, y: 0.21, w: 0.12, h: 0.04),
+            makeBlock("オフラインで動作", x: 0.28, y: 0.26, w: 0.18, h: 0.04),
+            makeBlock("完了", x: 0.78, y: 0.16, w: 0.10, h: 0.04),
+            // 行 2（2 列目が 2 行折り返し、他列は上揃え）
+            makeBlock("出力形式", x: 0.04, y: 0.36, w: 0.16, h: 0.04),
+            makeBlock("Markdown と HTML とプレーンテキストに", x: 0.28, y: 0.36, w: 0.42, h: 0.04),
+            makeBlock("対応", x: 0.28, y: 0.41, w: 0.06, h: 0.04),
+            makeBlock("完了", x: 0.78, y: 0.36, w: 0.10, h: 0.04)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.structureType == .table)
+        #expect(doc.metadata.tableCount == 1)
+        #expect(doc.metadata.primaryTableRowCount == 3)
+        #expect(doc.metadata.primaryTableColumnCount == 3)
+
+        let expectedMarkdown = """
+        | 機能 | 詳細説明 | 状態 |
+        | --- | --- | --- |
+        | 自動解析 | 画像内のレイアウト構造を解析して自動整形します。<br>オフラインで動作 | 完了 |
+        | 出力形式 | Markdown と HTML とプレーンテキストに対応 | 完了 |
+        """
+        #expect(doc.markdown == expectedMarkdown)
+    }
+
+    /// 下揃え（vertical-align: bottom）の複数行セルを含む表で、先行する折り返し行がヘッダへ誤吸収されず下側データ行へ統合されることを検証する
+    @Test("下揃え複数行セル表の復元とヘッダ誤吸収防止")
+    func detectsBottomAlignedMultiLineCellTable() {
+        let blocks = [
+            // ヘッダ行
+            makeBlock("項目", x: 0.04, y: 0.06, w: 0.16, h: 0.04),
+            makeBlock("説明", x: 0.28, y: 0.06, w: 0.36, h: 0.04),
+            makeBlock("結果", x: 0.78, y: 0.06, w: 0.12, h: 0.04),
+            // 行 1（2 列目が 3 行、他列は最下行に下揃え）
+            makeBlock("画面幅に合わせて複数行へ折り返された", x: 0.28, y: 0.16, w: 0.42, h: 0.04),
+            makeBlock("長い説明文の2行目が続き", x: 0.28, y: 0.21, w: 0.41, h: 0.04),
+            makeBlock("検査A", x: 0.04, y: 0.26, w: 0.14, h: 0.04),
+            makeBlock("最終行で完結します。", x: 0.28, y: 0.26, w: 0.22, h: 0.04),
+            makeBlock("OK", x: 0.78, y: 0.26, w: 0.08, h: 0.04),
+            // 行 2（単一行）
+            makeBlock("検査B", x: 0.04, y: 0.36, w: 0.14, h: 0.04),
+            makeBlock("単一行の項目", x: 0.28, y: 0.36, w: 0.20, h: 0.04),
+            makeBlock("OK", x: 0.78, y: 0.36, w: 0.08, h: 0.04)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.structureType == .table)
+        #expect(doc.metadata.tableCount == 1)
+        #expect(doc.metadata.primaryTableRowCount == 3)
+        #expect(doc.metadata.primaryTableColumnCount == 3)
+
+        let expectedMarkdown = """
+        | 項目 | 説明 | 結果 |
+        | --- | --- | --- |
+        | 検査A | 画面幅に合わせて複数行へ折り返された長い説明文の2行目が続き最終行で完結します。 | OK |
+        | 検査B | 単一行の項目 | OK |
+        """
+        #expect(doc.markdown == expectedMarkdown)
+    }
+
+    /// 複数行セル表の前後に見出し・段落・リストが混在していても、非テーブル要素が表へ誤巻き込みされないことを検証する
+    @Test("複数行セル表と前後テキスト（見出し・段落・リスト）の混在レイアウト")
+    func preservesSurroundingSectionsAroundMultiLineTable() {
+        let blocks = [
+            // 表の前の見出しと導入段落
+            makeBlock("チェック一覧", x: 0.04, y: 0.03, w: 0.40, h: 0.055),
+            makeBlock("最新の確認結果は以下の通りです。", x: 0.04, y: 0.11, w: 0.55, h: 0.03),
+            // 複数行セルを含む表（2 行 × 3 列）
+            makeBlock("項目", x: 0.04, y: 0.19, w: 0.14, h: 0.03),
+            makeBlock("内容", x: 0.26, y: 0.19, w: 0.36, h: 0.03),
+            makeBlock("状態", x: 0.76, y: 0.19, w: 0.12, h: 0.03),
+            makeBlock("署名", x: 0.04, y: 0.275, w: 0.14, h: 0.03),
+            makeBlock("公式証明書による署名と公証が完", x: 0.26, y: 0.255, w: 0.40, h: 0.03),
+            makeBlock("了済み", x: 0.26, y: 0.295, w: 0.10, h: 0.03),
+            makeBlock("OK", x: 0.76, y: 0.275, w: 0.08, h: 0.03),
+            // 表の直後の箇条書きリストと注記段落
+            makeBlock("- 補足事項は運用手順書を参照してください", x: 0.04, y: 0.36, w: 0.52, h: 0.03),
+            makeBlock("※ 毎月更新されます。", x: 0.04, y: 0.44, w: 0.36, h: 0.03)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.structureType == .table)
+        #expect(doc.metadata.tableCount == 1)
+        #expect(doc.metadata.primaryTableRowCount == 2)
+        #expect(doc.metadata.primaryTableColumnCount == 3)
+        #expect(doc.metadata.headingCount == 1)
+        #expect(doc.metadata.listItemCount == 1)
+        #expect(doc.markdown.contains("## チェック一覧"))
+        #expect(doc.markdown.contains("最新の確認結果は以下の通りです。"))
+        #expect(doc.markdown.contains("| 署名 | 公式証明書による署名と公証が完了済み | OK |"))
+        #expect(doc.markdown.contains("- 補足事項は運用手順書を参照してください"))
+        #expect(doc.markdown.contains("※ 毎月更新されます。"))
     }
 }
