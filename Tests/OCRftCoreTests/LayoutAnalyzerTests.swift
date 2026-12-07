@@ -497,4 +497,136 @@ struct LayoutAnalyzerTests {
         """
         #expect(doc.markdown == expectedMarkdown)
     }
+
+    /// ぶら下げインデント付きで右端折り返しされた箇条書きリストが、分断されず 1 つのリストとして結合されることを検証する
+    @Test("ぶら下げインデント付き折り返し箇条書きリストの結合")
+    func mergesWrappedBulletListWithHangingIndent() {
+        let blocks = [
+            // 1 項目目（右端折り返し + ぶら下げインデント）
+            makeBlock("• 視覚効果の設定: 共通消失点による 3D 傾き角度を控えめに抑え、スライド等のアニ", x: 0.01, y: 0.03, w: 0.98, h: 0.08),
+            makeBlock("メーション抑止を維持する。", x: 0.04, y: 0.12, w: 0.25, h: 0.078),
+            // 2 項目目（右端折り返し + ぶら下げインデント）
+            makeBlock("・ 画面サイズの調整: 異なる縦横比のサムネイルが混在しても基準ラインが揃い、破綻", x: 0.01, y: 0.23, w: 0.97, h: 0.08),
+            makeBlock("なく傾くこと。", x: 0.04, y: 0.32, w: 0.14, h: 0.072),
+            // 3 項目目（単一行）
+            makeBlock("• 単一行の項目: 短い説明文はそのまま 1 行で出力する。", x: 0.01, y: 0.43, w: 0.72, h: 0.08),
+            // 4 項目目（英語境界を含む右端折り返し）
+            makeBlock("• 動作仕様: ウィンドウ終了やファイルドラッグ中の Tab", x: 0.01, y: 0.54, w: 0.92, h: 0.08),
+            makeBlock("Launch 動作に影響を与えないこと。", x: 0.04, y: 0.64, w: 0.42, h: 0.076)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.structureType == .document)
+        #expect(doc.metadata.listItemCount == 4)
+
+        let expectedMarkdown = """
+        - 視覚効果の設定: 共通消失点による 3D 傾き角度を控えめに抑え、スライド等のアニメーション抑止を維持する。
+        - 画面サイズの調整: 異なる縦横比のサムネイルが混在しても基準ラインが揃い、破綻なく傾くこと。
+        - 単一行の項目: 短い説明文はそのまま 1 行で出力する。
+        - 動作仕様: ウィンドウ終了やファイルドラッグ中の Tab Launch 動作に影響を与えないこと。
+        """
+        #expect(doc.markdown == expectedMarkdown)
+        #expect(doc.plainText == expectedMarkdown)
+
+        let expectedHTML = """
+        <ul>
+          <li>視覚効果の設定: 共通消失点による 3D 傾き角度を控えめに抑え、スライド等のアニメーション抑止を維持する。</li>
+          <li>画面サイズの調整: 異なる縦横比のサムネイルが混在しても基準ラインが揃い、破綻なく傾くこと。</li>
+          <li>単一行の項目: 短い説明文はそのまま 1 行で出力する。</li>
+          <li>動作仕様: ウィンドウ終了やファイルドラッグ中の Tab Launch 動作に影響を与えないこと。</li>
+        </ul>
+        """
+        #expect(doc.html == expectedHTML)
+    }
+
+    /// ぶら下げインデントなし（左端揃え）で右端折り返しされたリスト項目が 1 項目として結合されることを検証する
+    @Test("左端揃え（インデントなし）折り返しリストの結合")
+    func mergesWrappedBulletListWithoutHangingIndent() {
+        let blocks = [
+            makeBlock("- 画面右端まで到達して左端揃えのまま折り返", x: 0.04, y: 0.10, w: 0.92, h: 0.04),
+            makeBlock("された箇条書きの続きテキストです。", x: 0.04, y: 0.155, w: 0.50, h: 0.04),
+            makeBlock("- 2 番目のリスト項目です。", x: 0.04, y: 0.23, w: 0.42, h: 0.04)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.structureType == .document)
+        #expect(doc.metadata.listItemCount == 2)
+        #expect(doc.markdown == "- 画面右端まで到達して左端揃えのまま折り返された箇条書きの続きテキストです。\n- 2 番目のリスト項目です。")
+        #expect(doc.html.contains("<li>画面右端まで到達して左端揃えのまま折り返された箇条書きの続きテキストです。</li>"))
+        #expect(!doc.html.contains("<p>"))
+    }
+
+    /// 番号付きリスト・ネストされたサブリスト・3 行以上にわたる折り返しリスト項目が正しく結合されることを検証する
+    @Test("番号付き・サブリスト・3 行以上の折り返しリスト結合")
+    func mergesWrappedNumberedSublistAndThreeLineListItem() {
+        let blocks = [
+            // 番号付きリストの 3 行折り返し（2 行目・3 行目ともにぶら下げインデント位置に揃う）
+            makeBlock("1. 複数行にわたって画面右端で折り返される長い説明文の1行目となり右端ま", x: 0.04, y: 0.05, w: 0.92, h: 0.03),
+            makeBlock("で到達して2行目へ続きさらに右端付近まで文字が並んで折り返", x: 0.08, y: 0.095, w: 0.88, h: 0.03),
+            makeBlock("された3行目の末尾テキストです。", x: 0.08, y: 0.14, w: 0.42, h: 0.03),
+            // インデント付きサブリストの 2 行折り返し
+            makeBlock("- サブリスト項目も右端まで到達して自動的に折り返", x: 0.10, y: 0.20, w: 0.86, h: 0.03),
+            makeBlock("された場合は親インデント階層を維持したまま結合される。", x: 0.13, y: 0.245, w: 0.68, h: 0.03),
+            // 次の番号付きリスト（単一行）
+            makeBlock("2. 最後の項目です。", x: 0.04, y: 0.30, w: 0.30, h: 0.03)
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.structureType == .document)
+        #expect(doc.metadata.listItemCount == 3)
+
+        let expectedMarkdown = """
+        - 複数行にわたって画面右端で折り返される長い説明文の1行目となり右端まで到達して2行目へ続きさらに右端付近まで文字が並んで折り返された3行目の末尾テキストです。
+          - サブリスト項目も右端まで到達して自動的に折り返された場合は親インデント階層を維持したまま結合される。
+        - 最後の項目です。
+        """
+        #expect(doc.markdown == expectedMarkdown)
+    }
+
+    /// 文末終端記号後・右端未達・親レベルへ戻る通常段落・見出しがリスト項目へ誤吸収されないことを検証する
+    @Test("リスト直後の通常段落・見出しの誤結合防止")
+    func preventsFalseListContinuationForTrailingParagraphsAndHeadings() {
+        // ケース 1: 文末句点「。」で終わり右端まで達したリスト項目直後の通常段落
+        let afterSentenceEndBlocks = [
+            makeBlock("- 画面右端まで記述されたうえで文末句点で完結しているリスト項目です。", x: 0.04, y: 0.08, w: 0.92, h: 0.03),
+            makeBlock("こちらはリストの直後に配置された通常の補足段落です。", x: 0.04, y: 0.125, w: 0.60, h: 0.03)
+        ]
+        let doc1 = analyzer.analyze(afterSentenceEndBlocks)
+        #expect(doc1.metadata.listItemCount == 1)
+        #expect(doc1.markdown == "- 画面右端まで記述されたうえで文末句点で完結しているリスト項目です。\n\nこちらはリストの直後に配置された通常の補足段落です。")
+
+        // ケース 2: 右端未達のリスト項目直後の通常段落
+        let afterShortItemBlocks = [
+            makeBlock("- 短いリスト項目", x: 0.04, y: 0.08, w: 0.32, h: 0.03),
+            makeBlock("次の行に続く独立した通常段落のテキストです。", x: 0.04, y: 0.125, w: 0.90, h: 0.03)
+        ]
+        let doc2 = analyzer.analyze(afterShortItemBlocks)
+        #expect(doc2.metadata.listItemCount == 1)
+        #expect(doc2.markdown == "- 短いリスト項目\n\n次の行に続く独立した通常段落のテキストです。")
+
+        // ケース 3: ネストされたサブリスト直後に親レベル（左端）へ戻る通常段落
+        let afterSublistParentParagraphBlocks = [
+            makeBlock("- 親リスト項目", x: 0.04, y: 0.05, w: 0.30, h: 0.03),
+            makeBlock("- インデントされたサブリスト項目が右端付近まで到達している行", x: 0.10, y: 0.10, w: 0.86, h: 0.03),
+            makeBlock("親レベルの左端に戻る通常段落はサブリストに吸い込まれない。", x: 0.04, y: 0.145, w: 0.72, h: 0.03)
+        ]
+        let doc3 = analyzer.analyze(afterSublistParentParagraphBlocks)
+        #expect(doc3.metadata.listItemCount == 2)
+        #expect(doc3.markdown == "- 親リスト項目\n  - インデントされたサブリスト項目が右端付近まで到達している行\n\n親レベルの左端に戻る通常段落はサブリストに吸い込まれない。")
+
+        // ケース 4: リスト項目直後の見出しサイズ行
+        let afterListHeadingBlocks = [
+            makeBlock("- 本文1項目目の説明テキストが右端付近まで伸びている行", x: 0.04, y: 0.08, w: 0.90, h: 0.03),
+            makeBlock("次のセクション見出し", x: 0.04, y: 0.125, w: 0.45, h: 0.05),
+            makeBlock("見出し下の本文テキスト1。", x: 0.04, y: 0.20, w: 0.50, h: 0.03),
+            makeBlock("見出し下の本文テキスト2。", x: 0.04, y: 0.24, w: 0.50, h: 0.03)
+        ]
+        let doc4 = analyzer.analyze(afterListHeadingBlocks)
+        #expect(doc4.metadata.listItemCount == 1)
+        #expect(doc4.metadata.headingCount == 1)
+        #expect(doc4.markdown.contains("- 本文1項目目の説明テキストが右端付近まで伸びている行\n\n## 次のセクション見出し"))
+    }
 }
