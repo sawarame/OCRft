@@ -1065,6 +1065,9 @@ public struct LayoutAnalyzer: Sendable {
         var result: [StructuredSection] = []
         var pendingHeadingLines: [LineCluster] = []
         var pendingListItems: [ListItem] = []
+        var previousListItemLine: LineCluster?
+        var currentListItemAnchorMinX: CGFloat?
+        var currentListItemContinuationMinX: CGFloat?
         var pendingParagraphLines: [String] = []
         var previousParagraphLine: LineCluster?
 
@@ -1086,6 +1089,9 @@ public struct LayoutAnalyzer: Sendable {
                 result.append(.list(items: pendingListItems))
                 pendingListItems.removeAll()
             }
+            previousListItemLine = nil
+            currentListItemAnchorMinX = nil
+            currentListItemContinuationMinX = nil
         }
 
         func flushParagraph() {
@@ -1107,6 +1113,9 @@ public struct LayoutAnalyzer: Sendable {
                 let rawIndent = max(0, line.minX - baseMinX)
                 let indentLevel = min(Int((rawIndent / indentUnit).rounded(.down)), 4)
                 pendingListItems.append(ListItem(text: strippedListText, indentLevel: indentLevel))
+                previousListItemLine = line
+                currentListItemAnchorMinX = line.minX
+                currentListItemContinuationMinX = nil
                 continue
             }
 
@@ -1125,6 +1134,27 @@ public struct LayoutAnalyzer: Sendable {
                    totalNonTableBlockCount: totalNonTableBlockCount
                ) {
                 pendingHeadingLines.append(line)
+                continue
+            }
+
+            // 直前にリスト項目があり、右端で自動折り返しされた継続行と判定できる場合は同一リスト項目へ結合する
+            if !isHeadingBySize,
+               let previousListLine = previousListItemLine,
+               let itemAnchorMinX = currentListItemAnchorMinX,
+               shouldContinueListItem(
+                   line: line,
+                   previousLine: previousListLine,
+                   itemAnchorMinX: itemAnchorMinX,
+                   continuationMinX: currentListItemContinuationMinX,
+                   documentRightEdge: documentRightEdge
+               ),
+               let lastItem = pendingListItems.popLast() {
+                let mergedText = joinAdjacentTexts([lastItem.text, lineText])
+                pendingListItems.append(ListItem(text: mergedText, indentLevel: lastItem.indentLevel))
+                previousListItemLine = line
+                if currentListItemContinuationMinX == nil {
+                    currentListItemContinuationMinX = line.minX
+                }
                 continue
             }
 
@@ -1220,6 +1250,70 @@ public struct LayoutAnalyzer: Sendable {
         return true
     }
 
+    /// 対象の行が直前のリスト項目から右端で自動折り返しされた継続行かどうかを判定する
+    /// - Parameter line: 判定対象の現在行
+    /// - Parameter previousLine: 現在のリスト項目に属する直前の行
+    /// - Parameter itemAnchorMinX: 現在のリスト項目先頭行（マーカー左端）の X 座標
+    /// - Parameter continuationMinX: 2 行目以降で確定した折り返し基準左端の X 座標（2 行目判定時は nil）
+    /// - Parameter documentRightEdge: ドキュメント全体の最大右端 X 座標
+    /// - Returns: 直前のリスト項目へ結合すべき折り返し継続行であれば true
+    private func shouldContinueListItem(
+        line: LineCluster,
+        previousLine: LineCluster,
+        itemAnchorMinX: CGFloat,
+        continuationMinX: CGFloat?,
+        documentRightEdge: CGFloat
+    ) -> Bool {
+        guard isListContinuationHorizontallyAligned(
+            line: line,
+            previousLine: previousLine,
+            itemAnchorMinX: itemAnchorMinX,
+            continuationMinX: continuationMinX
+        ) else {
+            return false
+        }
+
+        // リスト項目内の折り返し行間は Web/ドキュメント標準の行送り（line-height 1.5〜1.6 相当）を許容しつつ段落区切りと区別する
+        return satisfiesSoftWrapMetrics(
+            from: previousLine,
+            to: line,
+            containerRightEdge: documentRightEdge,
+            maxVerticalGapRatio: 0.75
+        )
+    }
+
+    /// リスト項目の折り返し継続行として水平位置が妥当（左端揃えまたはぶら下げインデント）かを判定する
+    /// - Parameter line: 判定対象の現在行
+    /// - Parameter previousLine: 現在のリスト項目に属する直前の行
+    /// - Parameter itemAnchorMinX: 現在のリスト項目先頭行（マーカー左端）の X 座標
+    /// - Parameter continuationMinX: 2 行目以降で確定した折り返し基準左端の X 座標（2 行目判定時は nil）
+    /// - Returns: リスト継続行として許容される水平位置であれば true
+    private func isListContinuationHorizontallyAligned(
+        line: LineCluster,
+        previousLine: LineCluster,
+        itemAnchorMinX: CGFloat,
+        continuationMinX: CGFloat?
+    ) -> Bool {
+        let referenceHeight = max(line.averageFontHeight, previousLine.averageFontHeight, 0.001)
+        // リスト先頭行より大きく左へ戻る行は別セクション（親レベルの段落等）とみなして除外する
+        let leftTolerance = max(referenceHeight * 0.45, 0.015)
+        guard line.minX >= itemAnchorMinX - leftTolerance else {
+            return false
+        }
+
+        // 3 行目以降は 2 行目で確定した折り返し左端（本文開始位置またはマーカー左端）に揃っていること
+        if let continuationMinX {
+            let alignTolerance = max(referenceHeight * 0.8, 0.035)
+            return abs(line.minX - continuationMinX) <= alignTolerance
+        }
+
+        // 2 行目はマーカー左端揃え、またはマーカー幅相当分だけ右へずれたぶら下げインデント範囲内であること
+        let prevTextCount = max(previousLine.combinedText.trimmingCharacters(in: .whitespacesAndNewlines).count, 1)
+        let avgCharWidth = max(previousLine.width / CGFloat(prevTextCount), 0.01)
+        let maxHangingIndent = min(max(avgCharWidth * 5.0, referenceHeight * 1.5, 0.05), 0.25)
+        return line.minX <= itemAnchorMinX + maxHangingIndent
+    }
+
     /// 連続する 2 行が画面幅による自動折り返し（ソフトラップ）か、意図的な改行かを幾何学情報と文末記号から判定する
     /// - Parameter previousLine: 直前の行クラスタ
     /// - Parameter nextLine: 続く行クラスタ
@@ -1232,28 +1326,47 @@ public struct LayoutAnalyzer: Sendable {
         anchorMinX: CGFloat,
         containerRightEdge: CGFloat
     ) -> Bool {
+        // 水平位置が左揃えまたは中央揃えとして揃っていること
+        guard isHorizontallyAligned(line: nextLine, referenceLine: previousLine, anchorMinX: anchorMinX) else {
+            return false
+        }
+
+        return satisfiesSoftWrapMetrics(
+            from: previousLine,
+            to: nextLine,
+            containerRightEdge: containerRightEdge
+        )
+    }
+
+    /// 連続する 2 行について、水平位置以外の自動折り返し条件（行間・フォント高さ・文末終端記号・右端到達と余白不足）を満たすか判定する
+    /// - Parameter previousLine: 直前の行クラスタ
+    /// - Parameter nextLine: 続く行クラスタ
+    /// - Parameter containerRightEdge: コンテナの推定右端 X 座標
+    /// - Parameter maxVerticalGapRatio: 行間ギャップの許容倍率（既定値 0.60）
+    /// - Returns: 水平整列以外の自動折り返し条件をすべて満たす場合は true
+    private func satisfiesSoftWrapMetrics(
+        from previousLine: LineCluster,
+        to nextLine: LineCluster,
+        containerRightEdge: CGFloat,
+        maxVerticalGapRatio: CGFloat = 0.60
+    ) -> Bool {
         let prevHeight = max(previousLine.averageFontHeight, 0.001)
         let nextHeight = max(nextLine.averageFontHeight, 0.001)
         let referenceHeight = max(prevHeight, nextHeight)
 
         // 1. 行間が同一テキストブロックの折り返し範囲内であること
         let verticalGap = nextLine.minY - previousLine.maxY
-        guard verticalGap <= referenceHeight * 0.60 else {
+        guard verticalGap <= referenceHeight * maxVerticalGapRatio else {
             return false
         }
 
-        // 2. 水平位置が左揃えまたは中央揃えとして揃っていること
-        guard isHorizontallyAligned(line: nextLine, referenceLine: previousLine, anchorMinX: anchorMinX) else {
-            return false
-        }
-
-        // 3. フォント高さが同一文字サイズ帯であること（ディセンダの有無による 0.68 倍程度の差は許容）
+        // 2. フォント高さが同一文字サイズ帯であること（ディセンダの有無による 0.68 倍程度の差は許容）
         let heightRatio = min(prevHeight, nextHeight) / max(prevHeight, nextHeight)
         guard heightRatio >= 0.68 else {
             return false
         }
 
-        // 4. 前の行が文末の終端記号で完結していれば意図的な改行とみなす
+        // 3. 前の行が文末の終端記号で完結していれば意図的な改行とみなす
         let prevText = previousLine.combinedText.trimmingCharacters(in: .whitespacesAndNewlines)
         let nextText = nextLine.combinedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prevText.isEmpty, !nextText.isEmpty else {
@@ -1263,7 +1376,7 @@ public struct LayoutAnalyzer: Sendable {
             return false
         }
 
-        // 5. 前の行が右端付近（80% 以上）まで到達しており、右余白に次行の先頭単位が収まらないこと
+        // 4. 前の行が右端付近（80% 以上）まで到達しており、右余白に次行の先頭単位が収まらないこと
         let rightEdge = max(containerRightEdge, previousLine.maxX)
         guard rightEdge > 0, previousLine.maxX >= rightEdge * 0.80 else {
             return false
