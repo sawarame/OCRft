@@ -15,6 +15,8 @@ public struct RecognizedBlock: Identifiable, Sendable, Equatable {
     public let confidence: Float
     /// レイアウト解析によって割り当てられた行番号（0 始まり、未解析時は nil）
     public var lineIndex: Int?
+    /// 認識テキスト内で太字（ボールド）と判定された文字インデックス範囲配列（0 始まり・昇順・重複なし）
+    public let boldRanges: [Range<Int>]
 
     /// RecognizedBlock を初期化する
     /// - Parameter id: 一意識別子（デフォルトは新規 UUID）
@@ -23,6 +25,7 @@ public struct RecognizedBlock: Identifiable, Sendable, Equatable {
     /// - Parameter estimatedFontHeight: 推定フォント高さ（省略時は boundingBox.height を使用）
     /// - Parameter confidence: 認識信頼度（デフォルトは 1.0）
     /// - Parameter lineIndex: 割り当てられた行番号（デフォルトは nil）
+    /// - Parameter boldRanges: 太字と判定された文字インデックス範囲配列（デフォルトは空配列）
     /// - Returns: 初期化された RecognizedBlock インスタンス
     public init(
         id: UUID = UUID(),
@@ -30,7 +33,8 @@ public struct RecognizedBlock: Identifiable, Sendable, Equatable {
         boundingBox: CGRect,
         estimatedFontHeight: CGFloat? = nil,
         confidence: Float = 1.0,
-        lineIndex: Int? = nil
+        lineIndex: Int? = nil,
+        boldRanges: [Range<Int>] = []
     ) {
         self.id = id
         self.text = text
@@ -38,6 +42,38 @@ public struct RecognizedBlock: Identifiable, Sendable, Equatable {
         self.estimatedFontHeight = estimatedFontHeight ?? boundingBox.height
         self.confidence = confidence
         self.lineIndex = lineIndex
+        self.boldRanges = Self.normalizeBoldRanges(boldRanges, textLength: text.count)
+    }
+
+    /// 太字範囲配列をテキスト長内にクランプし、重複・隣接する範囲を昇順で統合する
+    /// - Parameter ranges: 正規化対象の文字インデックス範囲配列
+    /// - Parameter textLength: 対象テキストの文字数
+    /// - Returns: クランプ・ソート・統合済みの文字インデックス範囲配列
+    public static func normalizeBoldRanges(_ ranges: [Range<Int>], textLength: Int) -> [Range<Int>] {
+        guard textLength > 0, !ranges.isEmpty else {
+            return []
+        }
+
+        let clamped: [Range<Int>] = ranges.compactMap { range in
+            let lower = max(0, min(range.lowerBound, textLength))
+            let upper = max(0, min(range.upperBound, textLength))
+            return lower < upper ? (lower..<upper) : nil
+        }.sorted { lhs, rhs in
+            if lhs.lowerBound != rhs.lowerBound {
+                return lhs.lowerBound < rhs.lowerBound
+            }
+            return lhs.upperBound < rhs.upperBound
+        }
+
+        var merged: [Range<Int>] = []
+        for range in clamped {
+            if let last = merged.last, range.lowerBound <= last.upperBound {
+                merged[merged.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+            } else {
+                merged.append(range)
+            }
+        }
+        return merged
     }
 
     /// バウンディングボックスの中心 Y 座標（左上原点）

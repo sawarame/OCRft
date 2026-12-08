@@ -80,20 +80,19 @@ public struct VisionOCRService: Sendable {
         from imageData: Data,
         recognitionLanguages overrideLanguages: [String]? = nil
     ) async throws -> [RecognizedBlock] {
-        // 画像として妥当かを ImageIO で事前検証する
-        guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
-              CGImageSourceGetCount(source) > 0 else {
+        // 画像として妥当かを ImageIO で事前検証し、EXIF オリエンテーション反映済みの CGImage を生成する
+        guard let cgImage = Self.decodeOrientedCGImage(from: imageData) else {
             throw VisionOCRError.invalidImage
         }
 
         let languages = effectiveRecognitionLanguages(override: overrideLanguages)
         let correction = usesLanguageCorrection
+        let sendableImage = UncheckedSendableImage(image: cgImage)
 
         return try await Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
-            let handler = VNImageRequestHandler(data: imageData, options: [:])
             return try Self.performRecognition(
-                with: handler,
+                on: sendableImage.image,
                 recognitionLanguages: languages,
                 usesLanguageCorrection: correction
             )
@@ -114,25 +113,25 @@ public struct VisionOCRService: Sendable {
 
         return try await Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
-            let handler = VNImageRequestHandler(cgImage: sendableImage.image, options: [:])
             return try Self.performRecognition(
-                with: handler,
+                on: sendableImage.image,
                 recognitionLanguages: languages,
                 usesLanguageCorrection: correction
             )
         }.value
     }
 
-    /// VNImageRequestHandler に対して VNRecognizeTextRequest を同期実行する内部ヘルパー
-    /// - Parameter handler: 実行対象の VNImageRequestHandler
+    /// 正立済み CGImage に対して VNRecognizeTextRequest とオフライン太字判定を同期実行する内部ヘルパー
+    /// - Parameter cgImage: 認識およびピクセル解析対象の正立済み CGImage
     /// - Parameter recognitionLanguages: 認識言語コード配列
     /// - Parameter usesLanguageCorrection: 言語補正の有効/無効
-    /// - Returns: 認識された RecognizedBlock の配列
+    /// - Returns: 太字スパン情報を含む RecognizedBlock の配列
     private static func performRecognition(
-        with handler: VNImageRequestHandler,
+        on cgImage: CGImage,
         recognitionLanguages: [String],
         usesLanguageCorrection: Bool
     ) throws -> [RecognizedBlock] {
+        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = recognitionLanguages
@@ -148,22 +147,122 @@ public struct VisionOCRService: Sendable {
             return []
         }
 
-        return observations.compactMap { observation in
+        // 有効な観測結果のみを抽出する
+        var validEntries: [(candidate: VNRecognizedText, observationBox: CGRect, trimmedText: String)] = []
+        validEntries.reserveCapacity(observations.count)
+
+        for observation in observations {
             guard let topCandidate = observation.topCandidates(1).first else {
-                return nil
+                continue
             }
             let trimmed = topCandidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
-                return nil
+                continue
             }
-            let normalizedBox = convertVisionBoundingBoxToTopLeft(observation.boundingBox)
+            validEntries.append((
+                candidate: topCandidate,
+                observationBox: observation.boundingBox,
+                trimmedText: trimmed
+            ))
+        }
+
+        guard !validEntries.isEmpty else {
+            return []
+        }
+
+        // 入力画像のピクセル特徴から各ブロックの太字範囲をオフライン判定する
+        let boldDetector = BoldTextDetector()
+        let detectedBoldRanges = boldDetector.detectBoldRanges(
+            in: cgImage,
+            observations: validEntries
+        )
+
+        return validEntries.enumerated().map { index, entry in
+            let normalizedBox = convertVisionBoundingBoxToTopLeft(entry.observationBox)
+            let boldRanges = index < detectedBoldRanges.count ? detectedBoldRanges[index] : []
             return RecognizedBlock(
-                text: trimmed,
+                text: entry.trimmedText,
                 boundingBox: normalizedBox,
                 estimatedFontHeight: normalizedBox.height,
-                confidence: topCandidate.confidence
+                confidence: entry.candidate.confidence,
+                boldRanges: boldRanges
             )
         }
+    }
+
+    /// 画像バイナリデータから EXIF オリエンテーションを適用した正立 CGImage をデコードする
+    /// - Parameter imageData: PNG / JPEG / TIFF / WebP 等の画像バイナリデータ
+    /// - Returns: デコードおよび正立化に成功した CGImage（不正データの場合は nil）
+    private static func decodeOrientedCGImage(from imageData: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+              CGImageSourceGetCount(source) > 0,
+              let baseImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+
+        // EXIF オリエンテーションが未指定または通常（.up）であればコピーせずそのまま返す
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let rawOrientation = (properties?[kCGImagePropertyOrientation] as? UInt32) ?? 1
+        guard let orientation = CGImagePropertyOrientation(rawValue: rawOrientation),
+              orientation != .up else {
+            return baseImage
+        }
+
+        return applyOrientation(orientation, to: baseImage) ?? baseImage
+    }
+
+    /// CGImage に EXIF オリエンテーション変換を適用して正立画像を生成する
+    /// - Parameter orientation: 適用する CGImagePropertyOrientation
+    /// - Parameter image: 変換元の CGImage
+    /// - Returns: 正立化された CGImage（コンテキスト生成失敗時は nil）
+    private static func applyOrientation(
+        _ orientation: CGImagePropertyOrientation,
+        to image: CGImage
+    ) -> CGImage? {
+        let width = CGFloat(image.width)
+        let height = CGFloat(image.height)
+        let swapsDimensions = orientation == .left || orientation == .leftMirrored
+            || orientation == .right || orientation == .rightMirrored
+        let targetWidth = Int(swapsDimensions ? height : width)
+        let targetHeight = Int(swapsDimensions ? width : height)
+        guard targetWidth > 0, targetHeight > 0 else { return nil }
+
+        let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: nil,
+            width: targetWidth,
+            height: targetHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        var transform = CGAffineTransform.identity
+        switch orientation {
+        case .up:
+            break
+        case .upMirrored:
+            transform = transform.translatedBy(x: width, y: 0).scaledBy(x: -1, y: 1)
+        case .down:
+            transform = transform.translatedBy(x: width, y: height).rotated(by: .pi)
+        case .downMirrored:
+            transform = transform.translatedBy(x: 0, y: height).scaledBy(x: 1, y: -1)
+        case .leftMirrored:
+            transform = transform.translatedBy(x: height, y: width).scaledBy(x: -1, y: 1).rotated(by: -.pi / 2)
+        case .left:
+            transform = transform.translatedBy(x: 0, y: width).rotated(by: -.pi / 2)
+        case .rightMirrored:
+            transform = transform.scaledBy(x: -1, y: 1).rotated(by: .pi / 2)
+        case .right:
+            transform = transform.translatedBy(x: height, y: 0).rotated(by: .pi / 2)
+        }
+
+        context.concatenate(transform)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 }
 
