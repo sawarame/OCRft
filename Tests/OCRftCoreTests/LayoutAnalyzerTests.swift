@@ -15,12 +15,21 @@ struct LayoutAnalyzerTests {
     /// - Parameter y: 上端 Y 座標
     /// - Parameter w: 幅
     /// - Parameter h: 高さ
+    /// - Parameter boldRanges: 太字とする文字インデックス範囲配列（既定値は空配列）
     /// - Returns: 生成された RecognizedBlock
-    private func makeBlock(_ text: String, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) -> RecognizedBlock {
+    private func makeBlock(
+        _ text: String,
+        x: CGFloat,
+        y: CGFloat,
+        w: CGFloat,
+        h: CGFloat,
+        boldRanges: [Range<Int>] = []
+    ) -> RecognizedBlock {
         RecognizedBlock(
             text: text,
             boundingBox: CGRect(x: x, y: y, width: w, height: h),
-            estimatedFontHeight: h
+            estimatedFontHeight: h,
+            boldRanges: boldRanges
         )
     }
 
@@ -628,5 +637,122 @@ struct LayoutAnalyzerTests {
         #expect(doc4.metadata.listItemCount == 1)
         #expect(doc4.metadata.headingCount == 1)
         #expect(doc4.markdown.contains("- 本文1項目目の説明テキストが右端付近まで伸びている行\n\n## 次のセクション見出し"))
+    }
+
+    /// 段落のインライン太字・ブロック全体太字・隣接太字結合・前後空白トリミングおよび Plain Text 非装飾を検証する
+    @Test("段落のインライン太字・ブロック全体太字・隣接結合・空白トリミングと Plain Text 非装飾")
+    func rendersInlineAndBlockBoldInParagraphsWithoutAffectingPlainText() {
+        let blocks = [
+            // インライン部分太字（前後空白を含む範囲は装飾外へトリミングされる）
+            makeBlock("通常 重要ポイント 本文", x: 0.05, y: 0.10, w: 0.50, h: 0.03, boldRanges: [2..<10]),
+            // 同一行で隣接結合される 2 つの太字ブロック（1 つの太字スパンへ統合される）
+            makeBlock("Hello", x: 0.05, y: 0.20, w: 0.12, h: 0.03, boldRanges: [0..<5]),
+            makeBlock("World", x: 0.18, y: 0.20, w: 0.12, h: 0.03, boldRanges: [0..<5])
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.markdown == "通常 **重要ポイント** 本文\n\n**Hello World**")
+        #expect(doc.html == "<p>通常 <strong>重要ポイント</strong> 本文</p>\n<p><strong>Hello World</strong></p>")
+        #expect(doc.plainText == "通常 重要ポイント 本文\n\nHello World")
+        #expect(!doc.plainText.contains("**"))
+        #expect(!doc.plainText.contains("<strong>"))
+    }
+
+    /// リスト行頭記号除去およびソフトラップ継続行結合時に太字スパンのオフセットが正確に追従することを検証する
+    @Test("リスト記号除去とソフトラップ結合時の太字スパン追従")
+    func preservesBoldSpansAcrossListMarkerStrippingAndSoftWrapMerging() {
+        let blocks = [
+            // 箇条書き（・除去後、0..<8 の「視覚効果の設定：」が太字のまま維持される）
+            makeBlock("・視覚効果の設定：画面のアニメーションを抑える設定が有効な場合は動きを控え", x: 0.04, y: 0.08, w: 0.90, h: 0.03, boldRanges: [1..<9]),
+            // 折り返し継続行の途中「負荷を軽減」が太字
+            makeBlock("めにし、操作時の負荷を軽減する。", x: 0.07, y: 0.12, w: 0.50, h: 0.03, boldRanges: [8..<13]),
+            // 番号付きリスト（"1. " 除去後、先頭ラベルのみ太字）
+            makeBlock("1. 重要項目：短い説明です。", x: 0.04, y: 0.18, w: 0.45, h: 0.03, boldRanges: [3..<8])
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        let expectedMarkdown = """
+        - **視覚効果の設定：**画面のアニメーションを抑える設定が有効な場合は動きを控えめにし、操作時の**負荷を軽減**する。
+        - **重要項目：**短い説明です。
+        """
+        #expect(doc.markdown == expectedMarkdown)
+
+        let expectedHTML = """
+        <ul>
+          <li><strong>視覚効果の設定：</strong>画面のアニメーションを抑える設定が有効な場合は動きを控えめにし、操作時の<strong>負荷を軽減</strong>する。</li>
+          <li><strong>重要項目：</strong>短い説明です。</li>
+        </ul>
+        """
+        #expect(doc.html == expectedHTML)
+        #expect(!doc.plainText.contains("**"))
+
+        // PreviewHTMLBuilder でも生成 Markdown の太字が正しく <strong> へ変換されることを確認する
+        let previewHTML = PreviewHTMLBuilder().convertMarkdownToHTML(doc.markdown)
+        #expect(previewHTML.contains("<strong>視覚効果の設定：</strong>"))
+        #expect(previewHTML.contains("<strong>負荷を軽減</strong>"))
+    }
+
+    /// 見出しおよび表ヘッダー行は太字範囲が付与されていても二重装飾されず、データセルのみ太字出力されることを検証する
+    @Test("見出しおよび表ヘッダーの太字二重装飾除外")
+    func excludesBoldMarkupFromHeadingsAndTableHeaders() {
+        let blocks = [
+            // 見出し（全体太字が付与されていても ## **...** / <h2><strong>...</strong></h2> にしない）
+            makeBlock("月次レポート", x: 0.05, y: 0.04, w: 0.35, h: 0.06, boldRanges: [0..<6]),
+            // 本文段落（太字あり）
+            makeBlock("要点：売上は好調です。", x: 0.05, y: 0.13, w: 0.45, h: 0.03, boldRanges: [0..<3]),
+            // 表ヘッダー（全体太字が付与されていても二重装飾しない）
+            makeBlock("項目", x: 0.05, y: 0.22, w: 0.20, h: 0.03, boldRanges: [0..<2]),
+            makeBlock("結果", x: 0.40, y: 0.22, w: 0.20, h: 0.03, boldRanges: [0..<2]),
+            // 表データ行（データセルは太字反映）
+            makeBlock("達成率", x: 0.05, y: 0.28, w: 0.20, h: 0.03, boldRanges: [0..<3]),
+            makeBlock("未達", x: 0.40, y: 0.28, w: 0.20, h: 0.03, boldRanges: [0..<2])
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        #expect(doc.markdown.contains("## 月次レポート"))
+        #expect(!doc.markdown.contains("## **"))
+        #expect(doc.markdown.contains("**要点：**売上は好調です。"))
+        #expect(doc.markdown.contains("| 項目 | 結果 |"))
+        #expect(!doc.markdown.contains("| **項目** |"))
+        #expect(doc.markdown.contains("| **達成率** | **未達** |"))
+
+        #expect(doc.html.contains("<h2>月次レポート</h2>"))
+        #expect(doc.html.contains("<th>項目</th>"))
+        #expect(doc.html.contains("<th>結果</th>"))
+        #expect(!doc.html.contains("<th><strong>"))
+        #expect(doc.html.contains("<td><strong>達成率</strong></td>"))
+        #expect(doc.html.contains("<td><strong>未達</strong></td>"))
+        #expect(!doc.plainText.contains("**"))
+    }
+
+    /// 表データセル内の意図的改行跨ぎ太字・パイプ文字・HTML 特殊文字エスケープの整合性を検証する
+    @Test("表セル内改行跨ぎ太字とパイプ・HTML エスケープ共存")
+    func handlesBoldAcrossTableCellLineBreaksAndEscaping() {
+        let blocks = [
+            // ヘッダー行
+            makeBlock("キー", x: 0.05, y: 0.08, w: 0.20, h: 0.03),
+            makeBlock("詳細", x: 0.35, y: 0.08, w: 0.55, h: 0.03),
+            // データ行（1 列目に縦中央揃え相当の 1 行、2 列目に意図的改行を含む 2 行の太字＋特殊文字）
+            makeBlock("A&B", x: 0.05, y: 0.195, w: 0.20, h: 0.03, boldRanges: [0..<3]),
+            makeBlock("条件: x < y | z。", x: 0.35, y: 0.17, w: 0.35, h: 0.03, boldRanges: [4..<15]),
+            makeBlock("注意: \"重要\"", x: 0.35, y: 0.215, w: 0.30, h: 0.03, boldRanges: [0..<8])
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        // Markdown: パイプは \| にエスケープされ、<br> を跨ぐ太字は行ごとに開閉されること
+        #expect(doc.markdown.contains("| **A&B** | 条件: **x < y \\| z。**<br>**注意: \"重要\"** |"))
+
+        // HTML: 特殊文字はエスケープされ、<strong> タグが <br> を跨がず正しく開閉されること
+        #expect(doc.html.contains("<td><strong>A&amp;B</strong></td>"))
+        #expect(doc.html.contains("<td>条件: <strong>x &lt; y | z。</strong><br><strong>注意: &quot;重要&quot;</strong></td>"))
+
+        // Plain Text: 装飾記号が一切含まれないこと
+        #expect(doc.plainText.contains("A&B\t条件: x < y | z。 注意: \"重要\""))
+        #expect(!doc.plainText.contains("**"))
+        #expect(!doc.plainText.contains("<strong>"))
     }
 }
