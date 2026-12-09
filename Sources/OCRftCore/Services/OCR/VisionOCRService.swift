@@ -170,24 +170,133 @@ public struct VisionOCRService: Sendable {
             return []
         }
 
-        // 入力画像のピクセル特徴から各ブロックの太字範囲をオフライン判定する
+        // 同一行上で大きく重なり合う重複観測（例: 行全体ブロックと末尾部分重複ブロック）を事前に抑止する
+        let deduplicatedEntries = deduplicateOverlappingEntries(validEntries)
+
+        // 入力画像の背景チップ特徴から各ブロックのインラインコード範囲をオフライン判定する
+        let inlineCodeDetector = InlineCodeDetector()
+        let detectedInlineCodeRanges = inlineCodeDetector.detectInlineCodeRanges(
+            in: cgImage,
+            observations: deduplicatedEntries
+        )
+
+        // インラインコード領域を除外したうえで、入力画像のピクセル特徴から各ブロックの太字範囲をオフライン判定する
         let boldDetector = BoldTextDetector()
         let detectedBoldRanges = boldDetector.detectBoldRanges(
             in: cgImage,
-            observations: validEntries
+            observations: deduplicatedEntries,
+            excludedRanges: detectedInlineCodeRanges
         )
 
-        return validEntries.enumerated().map { index, entry in
+        return deduplicatedEntries.enumerated().map { index, entry in
             let normalizedBox = convertVisionBoundingBoxToTopLeft(entry.observationBox)
             let boldRanges = index < detectedBoldRanges.count ? detectedBoldRanges[index] : []
+            let inlineCodeRanges = index < detectedInlineCodeRanges.count ? detectedInlineCodeRanges[index] : []
             return RecognizedBlock(
                 text: entry.trimmedText,
                 boundingBox: normalizedBox,
                 estimatedFontHeight: normalizedBox.height,
                 confidence: entry.candidate.confidence,
-                boldRanges: boldRanges
+                boldRanges: boldRanges,
+                inlineCodeRanges: inlineCodeRanges
             )
         }
+    }
+
+    /// 同一行帯で垂直・水平方向に大きく重複する観測エントリを検出し、狭い側または低優先度の重複エントリを除外する
+    /// - Parameter entries: Vision から取得した有効な観測エントリ配列
+    /// - Returns: 重複観測を除外した観測エントリ配列
+    private static func deduplicateOverlappingEntries(
+        _ entries: [(candidate: VNRecognizedText, observationBox: CGRect, trimmedText: String)]
+    ) -> [(candidate: VNRecognizedText, observationBox: CGRect, trimmedText: String)] {
+        guard entries.count >= 2 else {
+            return entries
+        }
+
+        let boxes = entries.map { convertVisionBoundingBoxToTopLeft($0.observationBox) }
+        var isDropped = Array(repeating: false, count: entries.count)
+
+        for i in 0..<entries.count {
+            if isDropped[i] { continue }
+            for j in (i + 1)..<entries.count {
+                if isDropped[j] { continue }
+                let boxA = boxes[i]
+                let boxB = boxes[j]
+                guard isSignificantlyOverlapping(boxA, boxB) else {
+                    continue
+                }
+
+                // 広い領域をカバーするブロックを優先し、同等幅なら文字数・信頼度の高い方を残す
+                if shouldPreferFirst(
+                    boxA: boxA,
+                    textCountA: entries[i].trimmedText.count,
+                    confidenceA: entries[i].candidate.confidence,
+                    boxB: boxB,
+                    textCountB: entries[j].trimmedText.count,
+                    confidenceB: entries[j].candidate.confidence
+                ) {
+                    isDropped[j] = true
+                } else {
+                    isDropped[i] = true
+                    break
+                }
+            }
+        }
+
+        return entries.enumerated().compactMap { index, entry in
+            isDropped[index] ? nil : entry
+        }
+    }
+
+    /// 2 つのバウンディングボックスが同一行上で重複観測とみなせるほど大きく重なっているかを判定する
+    /// - Parameter boxA: 比較対象 1 つ目の正規化矩形
+    /// - Parameter boxB: 比較対象 2 つ目の正規化矩形
+    /// - Returns: 垂直重なり 50% 以上かつ水平包含 70% 以上であれば true
+    internal static func isSignificantlyOverlapping(_ boxA: CGRect, _ boxB: CGRect) -> Bool {
+        let minHeight = min(boxA.height, boxB.height)
+        let minWidth = min(boxA.width, boxB.width)
+        guard minHeight > 0.0001, minWidth > 0.0001 else {
+            return false
+        }
+
+        let verticalOverlap = min(boxA.maxY, boxB.maxY) - max(boxA.minY, boxB.minY)
+        guard verticalOverlap / minHeight >= 0.50 else {
+            return false
+        }
+
+        let horizontalOverlap = min(boxA.maxX, boxB.maxX) - max(boxA.minX, boxB.minX)
+        return (horizontalOverlap / minWidth) >= 0.70
+    }
+
+    /// 重複する 2 つの観測のうち、1 つ目を優先して残すべきかを判定する
+    /// - Parameter boxA: 1 つ目の正規化矩形
+    /// - Parameter textCountA: 1 つ目のテキスト文字数
+    /// - Parameter confidenceA: 1 つ目の認識信頼度
+    /// - Parameter boxB: 2 つ目の正規化矩形
+    /// - Parameter textCountB: 2 つ目のテキスト文字数
+    /// - Parameter confidenceB: 2 つ目の認識信頼度
+    /// - Returns: 1 つ目を残すべき場合は true、2 つ目を残すべき場合は false
+    internal static func shouldPreferFirst(
+        boxA: CGRect,
+        textCountA: Int,
+        confidenceA: Float,
+        boxB: CGRect,
+        textCountB: Int,
+        confidenceB: Float
+    ) -> Bool {
+        if boxA.width >= boxB.width * 1.15 {
+            return true
+        }
+        if boxB.width >= boxA.width * 1.15 {
+            return false
+        }
+        if textCountA != textCountB {
+            return textCountA > textCountB
+        }
+        if abs(confidenceA - confidenceB) > 0.001 {
+            return confidenceA > confidenceB
+        }
+        return boxA.width >= boxB.width
     }
 
     /// 画像バイナリデータから EXIF オリエンテーションを適用した正立 CGImage をデコードする

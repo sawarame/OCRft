@@ -755,4 +755,226 @@ struct LayoutAnalyzerTests {
         #expect(!doc.plainText.contains("**"))
         #expect(!doc.plainText.contains("<strong>"))
     }
+
+    /// 段落・見出し・リスト・表（ヘッダー含む）のすべてでインラインコードが出力され、見出し・表ヘッダーの太字抑止および Plain Text 無装飾と整合することを検証する
+    @Test("段落・見出し・リスト・表（ヘッダー含む）でのインラインコード出力と太字抑止")
+    func rendersInlineCodeAcrossAllDocumentSections() {
+        let blocks = [
+            // 見出し: 太字（抑止対象）とインラインコード（出力対象）を含む
+            RecognizedBlock(
+                text: "設定 API の概要",
+                boundingBox: CGRect(x: 0.05, y: 0.04, width: 0.50, height: 0.055),
+                estimatedFontHeight: 0.055,
+                boldRanges: [0..<2],
+                inlineCodeRanges: [3..<6]
+            ),
+            // 段落: 太字とインラインコードが共存（重複範囲はインラインコード優先）
+            RecognizedBlock(
+                text: "重要: config.json を更新",
+                boundingBox: CGRect(x: 0.05, y: 0.14, width: 0.55, height: 0.03),
+                estimatedFontHeight: 0.03,
+                boldRanges: [0..<3, 4..<15],
+                inlineCodeRanges: [4..<15]
+            ),
+            // リスト: リスト記号除去後のインラインコードオフセット追従
+            RecognizedBlock(
+                text: "• ParserService の呼び出し",
+                boundingBox: CGRect(x: 0.05, y: 0.22, width: 0.55, height: 0.03),
+                estimatedFontHeight: 0.03,
+                inlineCodeRanges: [2..<15]
+            ),
+            // 表ヘッダー（太字抑止・インラインコード出力）
+            RecognizedBlock(
+                text: "キー key",
+                boundingBox: CGRect(x: 0.05, y: 0.34, width: 0.25, height: 0.03),
+                estimatedFontHeight: 0.03,
+                boldRanges: [0..<2],
+                inlineCodeRanges: [3..<6]
+            ),
+            RecognizedBlock(
+                text: "説明",
+                boundingBox: CGRect(x: 0.45, y: 0.34, width: 0.20, height: 0.03),
+                estimatedFontHeight: 0.03,
+                boldRanges: [0..<2]
+            ),
+            // 表データ行
+            RecognizedBlock(
+                text: "timeout",
+                boundingBox: CGRect(x: 0.05, y: 0.42, width: 0.25, height: 0.03),
+                estimatedFontHeight: 0.03,
+                inlineCodeRanges: [0..<7]
+            ),
+            RecognizedBlock(
+                text: "既定は 30s です",
+                boundingBox: CGRect(x: 0.45, y: 0.42, width: 0.30, height: 0.03),
+                estimatedFontHeight: 0.03,
+                inlineCodeRanges: [4..<7]
+            )
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        // 見出し: 太字は付与されずインラインコードのみ反映
+        #expect(doc.markdown.contains("## 設定 `API` の概要"))
+        #expect(doc.html.contains("<h2>設定 <code>API</code> の概要</h2>"))
+
+        // 段落: 太字とインラインコードが共存し、重複箇所はインラインコード優先
+        #expect(doc.markdown.contains("**重要:** `config.json` を更新"))
+        #expect(!doc.markdown.contains("**`config.json`**"))
+        #expect(doc.html.contains("<p><strong>重要:</strong> <code>config.json</code> を更新</p>"))
+
+        // リスト: マーカー除去後もオフセットが正確に追従
+        #expect(doc.markdown.contains("- `ParserService` の呼び出し"))
+        #expect(doc.html.contains("<li><code>ParserService</code> の呼び出し</li>"))
+
+        // 表: ヘッダーの太字は抑止しつつインラインコードは出力、データ行も出力
+        #expect(doc.markdown.contains("| キー `key` | 説明 |"))
+        #expect(doc.markdown.contains("| `timeout` | 既定は `30s` です |"))
+        #expect(doc.html.contains("<th>キー <code>key</code></th>"))
+        #expect(doc.html.contains("<td><code>timeout</code></td>"))
+        #expect(doc.html.contains("<td>既定は <code>30s</code> です</td>"))
+
+        // Plain Text: 装飾記号が一切含まれないこと
+        #expect(!doc.plainText.contains("`"))
+        #expect(!doc.plainText.contains("**"))
+        #expect(!doc.plainText.contains("<code>"))
+    }
+
+    /// インラインコード内のバッククォート・表パイプ文字・HTML 特殊文字エスケープと改行跨ぎ開閉が正しく処理されることを検証する
+    @Test("インラインコードのバッククォート・パイプ・HTML エスケープおよび改行跨ぎ出力")
+    func escapesSpecialCharactersInInlineCode() {
+        let blocks = [
+            // 段落: バッククォートを含むインラインコード（内部・先頭末尾両パターン）
+            RecognizedBlock(
+                text: "例: a`b と `c` を確認",
+                boundingBox: CGRect(x: 0.05, y: 0.05, width: 0.70, height: 0.03),
+                estimatedFontHeight: 0.03,
+                inlineCodeRanges: [3..<6, 9..<12]
+            ),
+            // 表ヘッダー
+            RecognizedBlock(
+                text: "項目",
+                boundingBox: CGRect(x: 0.05, y: 0.16, width: 0.20, height: 0.03),
+                estimatedFontHeight: 0.03
+            ),
+            RecognizedBlock(
+                text: "コード式",
+                boundingBox: CGRect(x: 0.40, y: 0.16, width: 0.45, height: 0.03),
+                estimatedFontHeight: 0.03
+            ),
+            // 表データ行（セル内複数行＋パイプ＋HTML特殊文字）
+            RecognizedBlock(
+                text: "条件",
+                boundingBox: CGRect(x: 0.05, y: 0.24, width: 0.20, height: 0.03),
+                estimatedFontHeight: 0.03
+            ),
+            RecognizedBlock(
+                text: "a | b < c。",
+                boundingBox: CGRect(x: 0.40, y: 0.24, width: 0.45, height: 0.03),
+                estimatedFontHeight: 0.03,
+                inlineCodeRanges: [0..<9]
+            ),
+            RecognizedBlock(
+                text: "x & y",
+                boundingBox: CGRect(x: 0.40, y: 0.28, width: 0.45, height: 0.03),
+                estimatedFontHeight: 0.03,
+                inlineCodeRanges: [0..<5]
+            )
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        // CommonMark 準拠のバッククォートエスケープ
+        #expect(doc.markdown.contains("例: ``a`b`` と `` `c` `` を確認"))
+        #expect(doc.html.contains("例: <code>a`b</code> と <code>`c`</code> を確認"))
+
+        // 表セル内のパイプエスケープ・改行跨ぎ・HTML エスケープ
+        #expect(doc.markdown.contains("| 条件 | `a \\| b < c`。<br>`x & y` |"))
+        #expect(doc.html.contains("<td><code>a | b &lt; c</code>。<br><code>x &amp; y</code></td>"))
+    }
+
+    /// ソフトラップ結合時のインラインコード追従および、隣接する別々のインラインコードブロックが誤融合されないことを検証する
+    @Test("ソフトラップ結合時のインラインコード追従と隣接コードスパン非融合")
+    func tracksInlineCodeAcrossSoftWrapAndKeepsAdjacentCodeSpansSeparate() {
+        let blocks = [
+            // 同一行の近接ブロックがそれぞれ別々のインラインコードを持つケース
+            RecognizedBlock(
+                text: "• alpha",
+                boundingBox: CGRect(x: 0.05, y: 0.10, width: 0.18, height: 0.035),
+                estimatedFontHeight: 0.035,
+                inlineCodeRanges: [2..<7]
+            ),
+            RecognizedBlock(
+                text: "beta の設定値を右端まで記述し",
+                boundingBox: CGRect(x: 0.24, y: 0.10, width: 0.72, height: 0.035),
+                estimatedFontHeight: 0.035,
+                inlineCodeRanges: [0..<4]
+            ),
+            // ぶら下げインデントの折り返し継続行（継続行にもインラインコードあり）
+            RecognizedBlock(
+                text: "て gamma を適用する",
+                boundingBox: CGRect(x: 0.08, y: 0.15, width: 0.35, height: 0.035),
+                estimatedFontHeight: 0.035,
+                inlineCodeRanges: [2..<7]
+            )
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        // 別々のコードスパン `alpha` と `beta` はスペースを跨いで融合しないこと
+        #expect(doc.markdown == "- `alpha` `beta` の設定値を右端まで記述して `gamma` を適用する")
+        #expect(doc.html.contains("<li><code>alpha</code> <code>beta</code> の設定値を右端まで記述して <code>gamma</code> を適用する</li>"))
+    }
+
+    /// 同一行上で大きく重なり合う重複認識ブロックが二重出力されず、複数列テーブルの別列ブロックは保持されることを検証する
+    @Test("同一行の重複認識ブロック抑止と複数列テーブルの保持")
+    func deduplicatesOverlappingLineBlocksWithoutAffectingTableColumns() {
+        let blocks = [
+            // 行全体をカバーするブロックと、その末尾領域に完全に包含される重複ブロック
+            RecognizedBlock(
+                text: "• ConfigStore.defaultProfile (500x500pt) の変更",
+                boundingBox: CGRect(x: 0.01, y: 0.06, width: 0.96, height: 0.05),
+                estimatedFontHeight: 0.05,
+                inlineCodeRanges: [2..<28, 30..<39]
+            ),
+            RecognizedBlock(
+                text: "(500x500pt) の変更",
+                boundingBox: CGRect(x: 0.65, y: 0.055, width: 0.31, height: 0.052),
+                estimatedFontHeight: 0.052,
+                inlineCodeRanges: [1..<10]
+            ),
+            // 通常の 2 列テーブル（互いに水平重なりなし）
+            RecognizedBlock(
+                text: "名前",
+                boundingBox: CGRect(x: 0.05, y: 0.25, width: 0.20, height: 0.04),
+                estimatedFontHeight: 0.04
+            ),
+            RecognizedBlock(
+                text: "値",
+                boundingBox: CGRect(x: 0.50, y: 0.25, width: 0.20, height: 0.04),
+                estimatedFontHeight: 0.04
+            ),
+            RecognizedBlock(
+                text: "mode",
+                boundingBox: CGRect(x: 0.05, y: 0.33, width: 0.20, height: 0.04),
+                estimatedFontHeight: 0.04,
+                inlineCodeRanges: [0..<4]
+            ),
+            RecognizedBlock(
+                text: "auto",
+                boundingBox: CGRect(x: 0.50, y: 0.33, width: 0.20, height: 0.04),
+                estimatedFontHeight: 0.04,
+                inlineCodeRanges: [0..<4]
+            )
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        // 重複ブロックが除外され二重出力されないこと
+        #expect(doc.markdown.contains("- `ConfigStore.defaultProfile` (`500x500pt`) の変更"))
+        #expect(!doc.markdown.contains("の変更 (`500x500pt`)"))
+        // テーブルの 2 列はどちらも保持されていること
+        #expect(doc.metadata.tableCount == 1)
+        #expect(doc.markdown.contains("| `mode` | `auto` |"))
+    }
 }

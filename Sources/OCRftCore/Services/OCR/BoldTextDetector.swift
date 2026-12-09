@@ -36,10 +36,12 @@ public struct BoldTextDetector: Sendable {
     /// Vision の認識結果一覧と元画像（CGImage）から、各ブロックの太字文字インデックス範囲配列を抽出する
     /// - Parameter cgImage: OCR 認識に使用した正立済みの CGImage
     /// - Parameter observations: Vision が返した VNRecognizedTextObservation とトリミング済みテキストの対応配列
+    /// - Parameter excludedRanges: インラインコード等として太字判定・ベースライン算出から除外する各ブロックの文字範囲配列
     /// - Returns: 入力配列と同じ順序で対応する太字文字インデックス範囲（`[Range<Int>]`）の配列
     public func detectBoldRanges(
         in cgImage: CGImage,
-        observations: [(candidate: VNRecognizedText, observationBox: CGRect, trimmedText: String)]
+        observations: [(candidate: VNRecognizedText, observationBox: CGRect, trimmedText: String)],
+        excludedRanges: [[Range<Int>]] = []
     ) -> [[Range<Int>]] {
         let inputs: [BlockInput] = observations.map { item in
             let charBoxes = Self.extractCharacterBoundingBoxes(
@@ -52,16 +54,18 @@ public struct BoldTextDetector: Sendable {
                 characterBoundingBoxes: charBoxes
             )
         }
-        return detectBoldRanges(in: cgImage, blocks: inputs)
+        return detectBoldRanges(in: cgImage, blocks: inputs, excludedRanges: excludedRanges)
     }
 
     /// 任意の BlockInput 配列と元画像（CGImage）から、各ブロックの太字文字インデックス範囲配列を抽出する
     /// - Parameter cgImage: 解析対象の CGImage
     /// - Parameter blocks: 各テキストブロックの文字矩形入力配列
+    /// - Parameter excludedRanges: インラインコード等として太字判定・ベースライン算出から除外する各ブロックの文字範囲配列
     /// - Returns: 入力配列と同じ順序で対応する太字文字インデックス範囲（`[Range<Int>]`）の配列
     public func detectBoldRanges(
         in cgImage: CGImage,
-        blocks: [BlockInput]
+        blocks: [BlockInput],
+        excludedRanges: [[Range<Int>]] = []
     ) -> [[Range<Int>]] {
         guard !blocks.isEmpty,
               let grayImage = GrayscaleBuffer(cgImage: cgImage) else {
@@ -69,8 +73,9 @@ public struct BoldTextDetector: Sendable {
         }
 
         // 1. 各ブロック・各文字のピクセル特徴量（ストローク幅・実測グリフ高さ・最小ラン幅）を抽出する
-        var measuredBlocks = blocks.map { block in
-            measureBlock(block, in: grayImage)
+        var measuredBlocks = blocks.enumerated().map { index, block in
+            let blockExclusions = index < excludedRanges.count ? excludedRanges[index] : []
+            return measureBlock(block, in: grayImage, excludedRanges: blockExclusions)
         }
 
         // 2. 同サイズ帯の複数文字ブロックを参照し、短いブロックでの実測高さ過小評価を安定化する
@@ -125,9 +130,22 @@ public struct BoldTextDetector: Sendable {
     /// 1 ブロック内の全文字について局所背景極性およびストローク特徴量を測定する
     /// - Parameter block: 解析対象の BlockInput
     /// - Parameter image: 8-bit グレースケール画像バッファ
+    /// - Parameter excludedRanges: インラインコード等として測定・太字判定から除外する文字インデックス範囲配列
     /// - Returns: 文字ごとの測定値を格納した MeasuredBlock
-    private func measureBlock(_ block: BlockInput, in image: GrayscaleBuffer) -> MeasuredBlock {
+    private func measureBlock(
+        _ block: BlockInput,
+        in image: GrayscaleBuffer,
+        excludedRanges: [Range<Int>]
+    ) -> MeasuredBlock {
         let characters = Array(block.text)
+        let normalizedExclusions = RecognizedBlock.normalizeRanges(excludedRanges, textLength: characters.count)
+        var excludedIndices = Set<Int>()
+        for range in normalizedExclusions {
+            for idx in range {
+                excludedIndices.insert(idx)
+            }
+        }
+
         let obsPixelRect = visionRectToPixelRect(
             block.observationBoundingBox,
             imageWidth: image.width,
@@ -143,6 +161,10 @@ public struct BoldTextDetector: Sendable {
 
         if peakContrast >= 18.0 {
             for idx in characters.indices {
+                // インラインコード領域はチップ背景色によるストローク過大評価を防ぐため測定から除外する
+                guard !excludedIndices.contains(idx) else {
+                    continue
+                }
                 let ch = characters[idx]
                 guard !ch.isWhitespace,
                       idx < block.characterBoundingBoxes.count,
@@ -179,7 +201,9 @@ public struct BoldTextDetector: Sendable {
             rawLineHeight: rawLineHeight,
             effectiveLineHeight: rawLineHeight,
             measurableContentCount: contentGlyphHeights.count,
-            measurements: measurements
+            measurements: measurements,
+            excludedRanges: normalizedExclusions,
+            excludedIndices: excludedIndices
         )
     }
 
@@ -471,7 +495,8 @@ public struct BoldTextDetector: Sendable {
             ratios: ratios,
             effectiveLineHeight: block.effectiveLineHeight
         ) {
-            return trimAndNormalizeRanges([0..<count], in: chars)
+            let wholeRanges = RecognizedBlock.subtractRanges([0..<count], subtracting: block.excludedRanges)
+            return trimAndNormalizeRanges(wholeRanges, in: chars)
         }
 
         // フェーズ B: 行内の部分的なインライン太字（例: 「視覚効果の設定：」のみ太字）を検出する
@@ -521,7 +546,12 @@ public struct BoldTextDetector: Sendable {
             rawSpans.append(start..<count)
         }
 
-        let bridgedSpans = bridgeSymbolGaps(rawSpans, in: chars, maxGapLength: 2)
+        let bridgedSpans = bridgeSymbolGaps(
+            rawSpans,
+            in: chars,
+            excludedIndices: block.excludedIndices,
+            maxGapLength: 2
+        )
 
         // 3. 各候補スパンの統計検証を行い、小フォント漢字の 1 文字孤立スパイク誤検出を除外する
         var verifiedSpans: [Range<Int>] = []
@@ -552,7 +582,9 @@ public struct BoldTextDetector: Sendable {
         var expandedSpans: [Range<Int>] = []
         for span in verifiedSpans {
             var upper = span.upperBound
-            if upper < count, chars[upper] == ":" || chars[upper] == "：" {
+            if upper < count,
+               !block.excludedIndices.contains(upper),
+               chars[upper] == ":" || chars[upper] == "：" {
                 let colonRunRatio = runRatios[upper] ?? 0.0
                 let colonRatio = ratios[upper] ?? 0.0
                 if colonRunRatio >= 1.25 || colonRatio >= 1.20 {
@@ -562,7 +594,8 @@ public struct BoldTextDetector: Sendable {
             expandedSpans.append(span.lowerBound..<upper)
         }
 
-        return trimAndNormalizeRanges(expandedSpans, in: chars)
+        let finalSpans = RecognizedBlock.subtractRanges(expandedSpans, subtracting: block.excludedRanges)
+        return trimAndNormalizeRanges(finalSpans, in: chars)
     }
 
     /// ブロック内の全有効文字が全体として太字であるかどうかを判定する
@@ -615,11 +648,13 @@ public struct BoldTextDetector: Sendable {
     /// 2 つの太字スパンの間が短い空白・句読点・記号のみで構成されている場合に 1 つのスパンへ統合する
     /// - Parameter spans: 昇順の候補スパン配列
     /// - Parameter chars: ブロックの文字配列
+    /// - Parameter excludedIndices: インラインコード等として跨ぎ統合を禁止する文字インデックス集合
     /// - Parameter maxGapLength: 統合を許容する最大ギャップ文字数
     /// - Returns: ギャップ補間後のスパン配列
     private func bridgeSymbolGaps(
         _ spans: [Range<Int>],
         in chars: [Character],
+        excludedIndices: Set<Int>,
         maxGapLength: Int
     ) -> [Range<Int>] {
         guard !spans.isEmpty else { return [] }
@@ -633,8 +668,9 @@ public struct BoldTextDetector: Sendable {
                 }
                 if gapLength <= maxGapLength {
                     let gapRange = last.upperBound..<span.lowerBound
+                    let crossesExcluded = gapRange.contains { excludedIndices.contains($0) }
                     let allNonContent = gapRange.allSatisfy { !Self.isMeasurableContentCharacter(chars[$0]) }
-                    if allNonContent {
+                    if !crossesExcluded && allNonContent {
                         result[result.count - 1] = last.lowerBound..<span.upperBound
                         continue
                     }
@@ -759,6 +795,10 @@ private struct MeasuredBlock {
     let measurableContentCount: Int
     /// 各文字の測定結果配列（測定不可文字は nil）
     let measurements: [CharMeasurement?]
+    /// インラインコード等として除外された文字インデックス範囲配列
+    let excludedRanges: [Range<Int>]
+    /// インラインコード等として除外された文字インデックス集合
+    let excludedIndices: Set<Int>
 }
 
 /// ドキュメント全体の通常文字ベースライン指標を保持する内部構造体

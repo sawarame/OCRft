@@ -1,0 +1,4 @@
+- `ConfigStore.defaultProfile` （`readonly`）や `cachesizeLimit`（`256MB`）など共通設定の既定値を見直す
+- `ParserService` / `LayoutEngine` / `ExportFormatter` の変換処理を更新する
+- 環境変数 `APP_LOG_LEVEL` や `APP_CACHE_DIR`が未指定のときは標準設定で安全にフォールバック動作するようにする
+- 既存の単体テストと出力形式の互換性を維持する
