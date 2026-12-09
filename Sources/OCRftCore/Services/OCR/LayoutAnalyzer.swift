@@ -24,10 +24,11 @@ public struct LayoutAnalyzer: Sendable {
     /// - Parameter blocks: 左上原点に正規化された RecognizedBlock の配列
     /// - Returns: 構造解析済みの StructuredDocument
     public func analyze(_ blocks: [RecognizedBlock]) -> StructuredDocument {
-        // 空白のみのブロックは事前に除外する
-        let validBlocks = blocks.filter {
+        // 空白のみのブロックを除外し、同一行上で大きく重なり合う重複観測ブロックを抑止する
+        let nonEmptyBlocks = blocks.filter {
             !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
+        let validBlocks = deduplicateOverlappingBlocks(nonEmptyBlocks)
         guard !validBlocks.isEmpty else {
             return .empty
         }
@@ -130,6 +131,45 @@ public struct LayoutAnalyzer: Sendable {
         )
     }
 
+    /// 同一行帯で垂直・水平方向に大きく重複する認識ブロックを除外し、テキストの二重出力を防止する
+    /// - Parameter blocks: 空白除外済みの認識ブロック配列
+    /// - Returns: 重複ブロックを除外した認識ブロック配列
+    private func deduplicateOverlappingBlocks(_ blocks: [RecognizedBlock]) -> [RecognizedBlock] {
+        guard blocks.count >= 2 else {
+            return blocks
+        }
+
+        var isDropped = Array(repeating: false, count: blocks.count)
+
+        for i in 0..<blocks.count {
+            if isDropped[i] { continue }
+            for j in (i + 1)..<blocks.count {
+                if isDropped[j] { continue }
+                guard VisionOCRService.isSignificantlyOverlapping(blocks[i].boundingBox, blocks[j].boundingBox) else {
+                    continue
+                }
+
+                if VisionOCRService.shouldPreferFirst(
+                    boxA: blocks[i].boundingBox,
+                    textCountA: blocks[i].text.count,
+                    confidenceA: blocks[i].confidence,
+                    boxB: blocks[j].boundingBox,
+                    textCountB: blocks[j].text.count,
+                    confidenceB: blocks[j].confidence
+                ) {
+                    isDropped[j] = true
+                } else {
+                    isDropped[i] = true
+                    break
+                }
+            }
+        }
+
+        return blocks.enumerated().compactMap { index, block in
+            isDropped[index] ? nil : block
+        }
+    }
+
     // MARK: - 1. 行クラスタリング
 
     /// centerY がボックス高さの許容比率（45%）以内に収まるブロック同士を同一行にグルーピングする
@@ -218,7 +258,13 @@ public struct LayoutAnalyzer: Sendable {
     /// - Parameter blocks: 結合対象のブロック配列
     /// - Returns: 生成された HorizontalSegment
     private func makeSegment(from blocks: [RecognizedBlock]) -> HorizontalSegment {
-        let styledParts = blocks.map { StyledText(text: $0.text, boldRanges: $0.boldRanges) }
+        let styledParts = blocks.map {
+            StyledText(
+                text: $0.text,
+                boldRanges: $0.boldRanges,
+                inlineCodeRanges: $0.inlineCodeRanges
+            )
+        }
         let combinedStyledText = joinAdjacentStyledTexts(styledParts)
         let minX = blocks.map(\.minX).min() ?? 0
         let maxX = blocks.map(\.maxX).max() ?? 0
@@ -1078,9 +1124,9 @@ public struct LayoutAnalyzer: Sendable {
         func flushHeading() {
             if !pendingHeadingLines.isEmpty {
                 let parts = pendingHeadingLines.map {
-                    $0.combinedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    $0.combinedStyledText.trimmingWhitespaceAndNewlines()
                 }
-                result.append(.heading(text: joinAdjacentTexts(parts)))
+                result.append(.heading(styledText: joinAdjacentStyledTexts(parts)))
                 pendingHeadingLines.removeAll()
             }
         }
@@ -1506,17 +1552,19 @@ public struct LayoutAnalyzer: Sendable {
             switch section {
             case .table(let rows):
                 guard let header = rows.first else { return "" }
-                // ヘッダー行は要素自体が太字表示されるため二重装飾せずプレーンテキストで出力する
-                let headerLine = "| " + header.map { Self.escapeMarkdownTableCell($0.text) }.joined(separator: " | ") + " |"
+                // ヘッダー行は要素自体が太字表示されるため太字の二重装飾は抑止し、インラインコードのみ反映する
+                let headerLine = "| " + header.map {
+                    $0.renderedAsMarkdown(escapeTablePipe: true, allowBold: false)
+                }.joined(separator: " | ") + " |"
                 let separatorLine = "| " + Array(repeating: "---", count: header.count).joined(separator: " | ") + " |"
                 let bodyLines = rows.dropFirst().map { row in
                     "| " + row.map { $0.renderedAsMarkdown(escapeTablePipe: true) }.joined(separator: " | ") + " |"
                 }
                 return ([headerLine, separatorLine] + bodyLines).joined(separator: "\n")
 
-            case .heading(let text):
-                // 見出しは標準で太字表示されるため二重装飾を行わない
-                return "## \(text)"
+            case .heading(let styledText):
+                // 見出しは標準で太字表示されるため太字の二重装飾は抑止し、インラインコードのみ反映する
+                return "## \(styledText.renderedAsMarkdown(allowBold: false))"
 
             case .list(let items):
                 return items.map { item in
@@ -1540,8 +1588,8 @@ public struct LayoutAnalyzer: Sendable {
                 guard let header = rows.first else { return "" }
                 var lines: [String] = ["<table>", "  <thead>", "    <tr>"]
                 for cell in header {
-                    // <th> は標準で太字表示されるため <strong> を付与しない
-                    lines.append("      <th>\(Self.escapeHTMLTableCell(cell.text))</th>")
+                    // <th> は標準で太字表示されるため <strong> は付与せず、インラインコードのみ反映する
+                    lines.append("      <th>\(cell.renderedAsHTML(newlineSeparator: "<br>", allowBold: false))</th>")
                 }
                 lines.append("    </tr>")
                 lines.append("  </thead>")
@@ -1557,8 +1605,8 @@ public struct LayoutAnalyzer: Sendable {
                 lines.append("</table>")
                 return lines.joined(separator: "\n")
 
-            case .heading(let text):
-                return "<h2>\(Self.escapeHTML(text))</h2>"
+            case .heading(let styledText):
+                return "<h2>\(styledText.renderedAsHTML(newlineSeparator: "<br>", allowBold: false))</h2>"
 
             case .list(let items):
                 var lines: [String] = ["<ul>"]
@@ -1589,8 +1637,8 @@ public struct LayoutAnalyzer: Sendable {
                     row.map { Self.normalizePlainTextTableCell($0.text) }.joined(separator: "\t")
                 }.joined(separator: "\n")
 
-            case .heading(let text):
-                return text
+            case .heading(let styledText):
+                return styledText.text
 
             case .list(let items):
                 return items.map { item in
@@ -1658,19 +1706,21 @@ public struct LayoutAnalyzer: Sendable {
         joinAdjacentStyledTexts(parts.map { StyledText(text: $0) }).text
     }
 
-    /// 隣接する StyledText 断片を日本語・英語の境界に応じて自然に結合し、太字範囲オフセットを正確に追従・統合する
+    /// 隣接する StyledText 断片を日本語・英語の境界に応じて自然に結合し、太字およびインラインコード範囲オフセットを正確に追従・統合する
     /// - Parameter parts: 結合対象の StyledText 配列
-    /// - Returns: テキストと太字範囲が結合された StyledText
+    /// - Returns: テキストと装飾範囲が結合された StyledText
     private func joinAdjacentStyledTexts(_ parts: [StyledText]) -> StyledText {
         guard let first = parts.first else { return .empty }
         var combinedText = first.text
-        var combinedRanges = first.boldRanges
+        var combinedBoldRanges = first.boldRanges
+        var combinedCodeRanges = first.inlineCodeRanges
 
         for next in parts.dropFirst() {
             guard !next.isEmpty else { continue }
             if combinedText.isEmpty {
                 combinedText = next.text
-                combinedRanges = next.boldRanges
+                combinedBoldRanges = next.boldRanges
+                combinedCodeRanges = next.inlineCodeRanges
                 continue
             }
 
@@ -1687,22 +1737,30 @@ public struct LayoutAnalyzer: Sendable {
             let separatorLength = shouldInsertSpace ? 1 : 0
             if shouldInsertSpace {
                 // 直前の終端と直後の先頭がどちらも太字であれば、間の結合スペースも太字スパンへ橋渡し統合する
-                let prevEndsBold = combinedRanges.last?.upperBound == prevLength
+                // （インラインコード同士は別々のコードスパンを誤融合しないようスペース跨ぎ結合を行わない）
+                let prevEndsBold = combinedBoldRanges.last?.upperBound == prevLength
                 let nextStartsBold = next.boldRanges.first?.lowerBound == 0
                 if prevEndsBold && nextStartsBold {
-                    combinedRanges.append(prevLength..<(prevLength + 1))
+                    combinedBoldRanges.append(prevLength..<(prevLength + 1))
                 }
                 combinedText += " "
             }
 
             let offset = prevLength + separatorLength
             for range in next.boldRanges {
-                combinedRanges.append((range.lowerBound + offset)..<(range.upperBound + offset))
+                combinedBoldRanges.append((range.lowerBound + offset)..<(range.upperBound + offset))
+            }
+            for range in next.inlineCodeRanges {
+                combinedCodeRanges.append((range.lowerBound + offset)..<(range.upperBound + offset))
             }
             combinedText += next.text
         }
 
-        return StyledText(text: combinedText, boldRanges: combinedRanges)
+        return StyledText(
+            text: combinedText,
+            boldRanges: combinedBoldRanges,
+            inlineCodeRanges: combinedCodeRanges
+        )
     }
 
     /// Unicode スカラーが日本語・CJK 文字かどうかを判定する
@@ -1722,42 +1780,61 @@ public struct LayoutAnalyzer: Sendable {
 
 // MARK: - 内部データ構造
 
-/// プレーンテキストと太字文字インデックス範囲を一体管理し、切り出し・結合・各フォーマット出力を担う内部構造体
+/// プレーンテキストと太字・インラインコード文字インデックス範囲を一体管理し、切り出し・結合・各フォーマット出力を担う内部構造体
 internal struct StyledText: Sendable, Equatable {
+    /// 単一行レンダリング時に扱うインライン装飾種別を表す列挙型
+    private enum InlineSpanKind {
+        /// 太字装飾
+        case bold
+        /// インラインコード装飾
+        case inlineCode
+    }
+
     /// 空の StyledText
-    static let empty = StyledText(text: "", boldRanges: [])
+    static let empty = StyledText(text: "", boldRanges: [], inlineCodeRanges: [])
 
     /// 装飾記号を含まないプレーンテキスト
     let text: String
-    /// テキスト内で太字とする文字インデックス範囲配列（0 始まり・昇順・重複なし）
+    /// テキスト内で太字とする文字インデックス範囲配列（0 始まり・昇順・重複なし・インラインコードと排他）
     let boldRanges: [Range<Int>]
+    /// テキスト内でインラインコードとする文字インデックス範囲配列（0 始まり・昇順・重複なし）
+    let inlineCodeRanges: [Range<Int>]
 
     /// StyledText を初期化する
     /// - Parameter text: 装飾なしの文字列
     /// - Parameter boldRanges: 太字文字インデックス範囲配列（デフォルトは空配列）
+    /// - Parameter inlineCodeRanges: インラインコード文字インデックス範囲配列（デフォルトは空配列）
     /// - Returns: 範囲が正規化された StyledText インスタンス
-    init(text: String, boldRanges: [Range<Int>] = []) {
+    init(
+        text: String,
+        boldRanges: [Range<Int>] = [],
+        inlineCodeRanges: [Range<Int>] = []
+    ) {
         self.text = text
-        self.boldRanges = RecognizedBlock.normalizeBoldRanges(boldRanges, textLength: text.count)
+        let normalizedCode = RecognizedBlock.normalizeRanges(inlineCodeRanges, textLength: text.count)
+        let normalizedBold = RecognizedBlock.normalizeRanges(boldRanges, textLength: text.count)
+        self.inlineCodeRanges = normalizedCode
+        // インラインコードと太字が重複した場合はインラインコードを優先する
+        self.boldRanges = RecognizedBlock.subtractRanges(normalizedBold, subtracting: normalizedCode)
     }
 
     /// テキストが空かどうかを返す
     /// - Returns: テキストが空文字列であれば true
     var isEmpty: Bool { text.isEmpty }
 
-    /// 前後の空白および改行を除去しつつ、太字範囲の文字オフセットを正確に追従させる
+    /// 前後の空白および改行を除去しつつ、装飾範囲の文字オフセットを正確に追従させる
     /// - Returns: トリミング済みの StyledText
     func trimmingWhitespaceAndNewlines() -> StyledText {
         trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 前後の水平空白（スペース・タブ等）を除去しつつ、太字範囲の文字オフセットを正確に追従させる
+    /// 前後の水平空白（スペース・タブ等）を除去しつつ、装飾範囲の文字オフセットを正確に追従させる
     /// - Returns: 水平空白トリミング済みの StyledText
     func trimmingHorizontalWhitespace() -> StyledText {
         trimmingCharacters(in: .whitespaces)
     }
 
-    /// 指定した CharacterSet に該当する先頭・末尾文字を除去し、太字範囲をシフト・クランプする
+    /// 指定した CharacterSet に該当する先頭・末尾文字を除去し、装飾範囲をシフト・クランプする
     /// - Parameter characterSet: 除去対象の CharacterSet
     /// - Returns: トリミング済みの StyledText
     private func trimmingCharacters(in characterSet: CharacterSet) -> StyledText {
@@ -1774,7 +1851,7 @@ internal struct StyledText: Sendable, Equatable {
         return sliced(lowerBound: lower, upperBound: upper)
     }
 
-    /// 文字インデックス区間 `[lowerBound, upperBound)` を切り出し、太字範囲を新しい基準へシフト・クランプする
+    /// 文字インデックス区間 `[lowerBound, upperBound)` を切り出し、太字・インラインコード範囲を新しい基準へシフト・クランプする
     /// - Parameter lowerBound: 開始文字インデックス（0 始まり）
     /// - Parameter upperBound: 終了文字インデックス（排他的）
     /// - Returns: 切り出された StyledText
@@ -1787,15 +1864,24 @@ internal struct StyledText: Sendable, Equatable {
         }
 
         let slicedText = String(chars[clampedLower..<clampedUpper])
-        let shiftedRanges: [Range<Int>] = boldRanges.compactMap { range in
+        let shiftedBoldRanges: [Range<Int>] = boldRanges.compactMap { range in
             let start = max(clampedLower, range.lowerBound) - clampedLower
             let end = min(clampedUpper, range.upperBound) - clampedLower
             return start < end ? (start..<end) : nil
         }
-        return StyledText(text: slicedText, boldRanges: shiftedRanges)
+        let shiftedCodeRanges: [Range<Int>] = inlineCodeRanges.compactMap { range in
+            let start = max(clampedLower, range.lowerBound) - clampedLower
+            let end = min(clampedUpper, range.upperBound) - clampedLower
+            return start < end ? (start..<end) : nil
+        }
+        return StyledText(
+            text: slicedText,
+            boldRanges: shiftedBoldRanges,
+            inlineCodeRanges: shiftedCodeRanges
+        )
     }
 
-    /// 複数の StyledText を指定区切り文字で連結し、太字範囲オフセットを追従させる
+    /// 複数の StyledText を指定区切り文字で連結し、太字およびインラインコード範囲オフセットを追従させる
     /// - Parameter parts: 連結対象の StyledText 配列
     /// - Parameter separator: 要素間に挿入する区切り文字列
     /// - Parameter bridgeBoldAcrossSeparator: 前後がともに太字終端/始端のとき区切り文字も太字に含めるか
@@ -1807,17 +1893,18 @@ internal struct StyledText: Sendable, Equatable {
     ) -> StyledText {
         guard !parts.isEmpty else { return .empty }
         var combinedText = ""
-        var combinedRanges: [Range<Int>] = []
+        var combinedBoldRanges: [Range<Int>] = []
+        var combinedCodeRanges: [Range<Int>] = []
         let sepLength = separator.count
 
         for (index, part) in parts.enumerated() {
             if index > 0 {
                 let prevLength = combinedText.count
                 if bridgeBoldAcrossSeparator && sepLength > 0 && !separator.contains("\n") {
-                    let prevEndsBold = combinedRanges.last?.upperBound == prevLength
+                    let prevEndsBold = combinedBoldRanges.last?.upperBound == prevLength
                     let nextStartsBold = part.boldRanges.first?.lowerBound == 0
                     if prevEndsBold && nextStartsBold {
-                        combinedRanges.append(prevLength..<(prevLength + sepLength))
+                        combinedBoldRanges.append(prevLength..<(prevLength + sepLength))
                     }
                 }
                 combinedText += separator
@@ -1825,54 +1912,99 @@ internal struct StyledText: Sendable, Equatable {
 
             let offset = combinedText.count
             for range in part.boldRanges {
-                combinedRanges.append((range.lowerBound + offset)..<(range.upperBound + offset))
+                combinedBoldRanges.append((range.lowerBound + offset)..<(range.upperBound + offset))
+            }
+            for range in part.inlineCodeRanges {
+                combinedCodeRanges.append((range.lowerBound + offset)..<(range.upperBound + offset))
             }
             combinedText += part.text
         }
 
-        return StyledText(text: combinedText, boldRanges: combinedRanges)
+        return StyledText(
+            text: combinedText,
+            boldRanges: combinedBoldRanges,
+            inlineCodeRanges: combinedCodeRanges
+        )
     }
 
-    /// 太字範囲を `**...**` として反映した Markdown 文字列へ変換する（改行跨ぎは行ごとに開閉する）
+    /// 太字範囲（`**...**`）およびインラインコード範囲（`` `...` ``）を反映した Markdown 文字列へ変換する（改行跨ぎは行ごとに開閉する）
     /// - Parameter escapeTablePipe: Markdown 表セル向けに `|` エスケープおよび改行の `<br>` 変換を行う場合は true
+    /// - Parameter allowBold: 太字装飾を出力する場合は true（見出しや表ヘッダーでは false）
     /// - Returns: Markdown レンダリング済みの文字列
-    func renderedAsMarkdown(escapeTablePipe: Bool = false) -> String {
+    func renderedAsMarkdown(escapeTablePipe: Bool = false, allowBold: Bool = true) -> String {
         let lines = splitByNewlines()
         let renderedLines = lines.map { line -> String in
             line.renderSingleLine(
+                allowBold: allowBold,
                 escape: { segment in
                     escapeTablePipe ? segment.replacingOccurrences(of: "|", with: "\\|") : segment
                 },
                 wrapBold: { escaped in
                     "**\(escaped)**"
+                },
+                wrapInlineCode: { rawCode in
+                    let tableSafe = escapeTablePipe
+                        ? rawCode.replacingOccurrences(of: "|", with: "\\|")
+                        : rawCode
+                    return Self.wrapMarkdownInlineCode(tableSafe)
                 }
             )
         }
         return renderedLines.joined(separator: escapeTablePipe ? "<br>" : "\n")
     }
 
-    /// 太字範囲を `<strong>...</strong>` として反映した HTML 文字列へ変換する（HTML エスケープおよび改行分割と整合させる）
+    /// 太字範囲（`<strong>...</strong>`）およびインラインコード範囲（`<code>...</code>`）を反映した HTML 文字列へ変換する
     /// - Parameter newlineSeparator: 改行文字の置換先文字列（例: `"<br>"` または `"<br>\n"`）
+    /// - Parameter allowBold: 太字装飾を出力する場合は true（見出しや表ヘッダーでは false）
     /// - Returns: HTML レンダリング済みの文字列
-    func renderedAsHTML(newlineSeparator: String = "<br>") -> String {
+    func renderedAsHTML(newlineSeparator: String = "<br>", allowBold: Bool = true) -> String {
         let lines = splitByNewlines()
         let renderedLines = lines.map { line -> String in
             line.renderSingleLine(
+                allowBold: allowBold,
                 escape: { segment in
                     LayoutAnalyzer.escapeHTML(segment)
                 },
                 wrapBold: { escaped in
                     "<strong>\(escaped)</strong>"
+                },
+                wrapInlineCode: { rawCode in
+                    "<code>\(LayoutAnalyzer.escapeHTML(rawCode))</code>"
                 }
             )
         }
         return renderedLines.joined(separator: newlineSeparator)
     }
 
+    /// 文字列を CommonMark 準拠の Markdown インラインコード記法で安全に囲む
+    /// - Parameter code: インラインコード本文（表セル用パイプエスケープ適用後）
+    /// - Returns: バッククォートで適切に囲まれた Markdown インラインコード文字列
+    private static func wrapMarkdownInlineCode(_ code: String) -> String {
+        var maxRun = 0
+        var currentRun = 0
+        for ch in code {
+            if ch == "`" {
+                currentRun += 1
+                if currentRun > maxRun {
+                    maxRun = currentRun
+                }
+            } else {
+                currentRun = 0
+            }
+        }
+        let fence = String(repeating: "`", count: maxRun + 1)
+        let startsOrEndsWithBacktick = code.first == "`" || code.last == "`"
+        let hasLeadingAndTrailingSpace = code.first == " " && code.last == " " && code.contains(where: { $0 != " " })
+        if startsOrEndsWithBacktick || hasLeadingAndTrailingSpace {
+            return "\(fence) \(code) \(fence)"
+        }
+        return "\(fence)\(code)\(fence)"
+    }
+
     /// 改行コード（`\r\n`, `\r`, `\n`）で 1 行ごとの StyledText 配列へ分割する
     /// - Returns: 改行ごとに分割された StyledText 配列
     private func splitByNewlines() -> [StyledText] {
-        // 先に \r\n を \n へ正規化しつつ boldRanges を追従させる
+        // 先に \r\n を \n へ正規化しつつ boldRanges / inlineCodeRanges を追従させる
         let rawChars = Array(text)
         var normalizedChars: [Character] = []
         normalizedChars.reserveCapacity(rawChars.count)
@@ -1891,12 +2023,21 @@ internal struct StyledText: Sendable, Equatable {
         }
         indexMap[rawChars.count] = normalizedChars.count
 
-        let mappedRanges: [Range<Int>] = boldRanges.compactMap { range in
+        let mappedBoldRanges: [Range<Int>] = boldRanges.compactMap { range in
             let lower = indexMap[min(range.lowerBound, rawChars.count)]
             let upper = indexMap[min(range.upperBound, rawChars.count)]
             return lower < upper ? (lower..<upper) : nil
         }
-        let normalizedStyled = StyledText(text: String(normalizedChars), boldRanges: mappedRanges)
+        let mappedCodeRanges: [Range<Int>] = inlineCodeRanges.compactMap { range in
+            let lower = indexMap[min(range.lowerBound, rawChars.count)]
+            let upper = indexMap[min(range.upperBound, rawChars.count)]
+            return lower < upper ? (lower..<upper) : nil
+        }
+        let normalizedStyled = StyledText(
+            text: String(normalizedChars),
+            boldRanges: mappedBoldRanges,
+            inlineCodeRanges: mappedCodeRanges
+        )
 
         var lineResults: [StyledText] = []
         var lineStart = 0
@@ -1908,49 +2049,80 @@ internal struct StyledText: Sendable, Equatable {
         return lineResults
     }
 
-    /// 改行を含まない単一行 StyledText を、太字スパンの前後空白を装飾外へ逃がしながらフォーマット出力する
+    /// 改行を含まない単一行 StyledText を、装飾スパンの前後空白を装飾外へ逃がしながらフォーマット出力する
+    /// - Parameter allowBold: 太字装飾を適用する場合は true
     /// - Parameter escape: 通常・太字テキスト共通のエスケープ変換クロージャ
     /// - Parameter wrapBold: エスケープ済み太字テキストを装飾で包むクロージャ
+    /// - Parameter wrapInlineCode: 未エスケープのインラインコード文字列を装飾・エスケープして包むクロージャ
     /// - Returns: レンダリング済みの 1 行文字列
     private func renderSingleLine(
+        allowBold: Bool,
         escape: (String) -> String,
-        wrapBold: (String) -> String
+        wrapBold: (String) -> String,
+        wrapInlineCode: (String) -> String
     ) -> String {
         guard !text.isEmpty else { return "" }
-        guard !boldRanges.isEmpty else {
+        let activeBoldRanges = allowBold ? boldRanges : []
+        guard !activeBoldRanges.isEmpty || !inlineCodeRanges.isEmpty else {
             return escape(text)
         }
 
         let chars = Array(text)
-        // 太字スパンの前後空白を装飾の外側へトリミングし、空範囲を除いて再統合する
-        let trimmedBoldRanges: [Range<Int>] = RecognizedBlock.normalizeBoldRanges(
-            boldRanges.compactMap { range in
-                var lower = range.lowerBound
-                var upper = range.upperBound
-                while lower < upper && chars[lower].isWhitespace {
-                    lower += 1
-                }
-                while upper > lower && chars[upper - 1].isWhitespace {
-                    upper -= 1
-                }
-                return lower < upper ? (lower..<upper) : nil
-            },
-            textLength: chars.count
+
+        /// 指定範囲配列の各要素から前後空白を装飾外へトリミングして正規化するローカルヘルパー
+        /// - Parameter ranges: トリミング対象の文字インデックス範囲配列
+        /// - Returns: 前後空白を除外した正規化済み範囲配列
+        func trimSpanEdges(_ ranges: [Range<Int>]) -> [Range<Int>] {
+            RecognizedBlock.normalizeRanges(
+                ranges.compactMap { range in
+                    var lower = range.lowerBound
+                    var upper = range.upperBound
+                    while lower < upper && chars[lower].isWhitespace {
+                        lower += 1
+                    }
+                    while upper > lower && chars[upper - 1].isWhitespace {
+                        upper -= 1
+                    }
+                    return lower < upper ? (lower..<upper) : nil
+                },
+                textLength: chars.count
+            )
+        }
+
+        let trimmedCodeRanges = trimSpanEdges(inlineCodeRanges)
+        let trimmedBoldRanges = RecognizedBlock.subtractRanges(
+            trimSpanEdges(activeBoldRanges),
+            subtracting: trimmedCodeRanges
         )
 
-        guard !trimmedBoldRanges.isEmpty else {
+        var spans: [(range: Range<Int>, kind: InlineSpanKind)] = []
+        spans.reserveCapacity(trimmedBoldRanges.count + trimmedCodeRanges.count)
+        for range in trimmedBoldRanges {
+            spans.append((range: range, kind: .bold))
+        }
+        for range in trimmedCodeRanges {
+            spans.append((range: range, kind: .inlineCode))
+        }
+        spans.sort { $0.range.lowerBound < $1.range.lowerBound }
+
+        guard !spans.isEmpty else {
             return escape(text)
         }
 
         var output = ""
         var cursor = 0
-        for range in trimmedBoldRanges {
-            if cursor < range.lowerBound {
-                output += escape(String(chars[cursor..<range.lowerBound]))
+        for span in spans {
+            if cursor < span.range.lowerBound {
+                output += escape(String(chars[cursor..<span.range.lowerBound]))
             }
-            let boldSegment = String(chars[range.lowerBound..<range.upperBound])
-            output += wrapBold(escape(boldSegment))
-            cursor = range.upperBound
+            let segment = String(chars[span.range.lowerBound..<span.range.upperBound])
+            switch span.kind {
+            case .bold:
+                output += wrapBold(escape(segment))
+            case .inlineCode:
+                output += wrapInlineCode(segment)
+            }
+            cursor = span.range.upperBound
         }
         if cursor < chars.count {
             output += escape(String(chars[cursor..<chars.count]))
@@ -2170,7 +2342,7 @@ private enum StructuredSection {
     /// 表セクション
     case table(rows: [[StyledText]])
     /// 見出しセクション
-    case heading(text: String)
+    case heading(styledText: StyledText)
     /// リストセクション
     case list(items: [ListItem])
     /// 段落セクション
