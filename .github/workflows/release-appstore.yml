@@ -32,6 +32,7 @@ jobs:
   prepare:
     name: Validate Version, Test, and Tag
     runs-on: macos-15
+    timeout-minutes: 20
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       tag_name: ${{ steps.resolve.outputs.tag_name }}
@@ -133,7 +134,7 @@ jobs:
           echo "target_sha=${TARGET_SHA}" >> "${GITHUB_OUTPUT}"
 
       - name: Run Swift Package unit tests (OCRftCoreTests)
-        run: swift test
+        run: swift test --no-parallel
 
       - name: Run Xcode app unit tests (OCRftTests)
         run: |
@@ -142,6 +143,7 @@ jobs:
             -project OCRft.xcodeproj \
             -scheme OCRft \
             -destination 'platform=macOS' \
+            -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Create and push release tag
@@ -159,6 +161,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.run_appstore == 'true'
     runs-on: macos-15
+    timeout-minutes: 30
     concurrency:
       group: release-appstore-${{ needs.prepare.outputs.tag_name }}
       cancel-in-progress: false
@@ -323,6 +326,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.run_homebrew == 'true'
     runs-on: macos-15
+    timeout-minutes: 45
     concurrency:
       group: release-homebrew-${{ needs.prepare.outputs.tag_name }}
       cancel-in-progress: false

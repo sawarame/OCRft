@@ -1,6 +1,8 @@
 import CoreGraphics
+import Dispatch
 import Foundation
 import ImageIO
+import os
 import Vision
 
 /// Vision OCR 処理で発生するエラーを表す列挙型
@@ -72,6 +74,12 @@ public struct VisionOCRService: Sendable {
         return CGRect(x: clampedX, y: clampedY, width: clampedWidth, height: clampedHeight)
     }
 
+    /// Vision フレームワークの並列競合および Swift 協調スレッドプールのブロッキングを防ぐための専用直列キュー
+    private static let recognitionQueue = DispatchQueue(
+        label: "com.sawarame.OCRft.visionOCR",
+        qos: .userInitiated
+    )
+
     /// 画像バイナリデータから文字認識を実行し、左上原点正規化済みのブロック配列を返す
     /// - Parameter imageData: PNG / JPEG / TIFF / WebP 等の画像バイナリデータ
     /// - Parameter overrideLanguages: 今回の認識で使用する優先言語リスト（省略時はインスタンス既定値を使用）
@@ -86,17 +94,11 @@ public struct VisionOCRService: Sendable {
         }
 
         let languages = effectiveRecognitionLanguages(override: overrideLanguages)
-        let correction = usesLanguageCorrection
-        let sendableImage = UncheckedSendableImage(image: cgImage)
-
-        return try await Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            return try Self.performRecognition(
-                on: sendableImage.image,
-                recognitionLanguages: languages,
-                usesLanguageCorrection: correction
-            )
-        }.value
+        return try await Self.enqueueRecognition(
+            on: cgImage,
+            recognitionLanguages: languages,
+            usesLanguageCorrection: usesLanguageCorrection
+        )
     }
 
     /// CGImage から文字認識を実行し、左上原点正規化済みのブロック配列を返す
@@ -108,17 +110,51 @@ public struct VisionOCRService: Sendable {
         recognitionLanguages overrideLanguages: [String]? = nil
     ) async throws -> [RecognizedBlock] {
         let languages = effectiveRecognitionLanguages(override: overrideLanguages)
-        let correction = usesLanguageCorrection
-        let sendableImage = UncheckedSendableImage(image: cgImage)
+        return try await Self.enqueueRecognition(
+            on: cgImage,
+            recognitionLanguages: languages,
+            usesLanguageCorrection: usesLanguageCorrection
+        )
+    }
 
-        return try await Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            return try Self.performRecognition(
-                on: sendableImage.image,
-                recognitionLanguages: languages,
-                usesLanguageCorrection: correction
-            )
-        }.value
+    /// 専用の直列ディスパッチキュー上で Vision 文字認識を実行し、並列実行時のデッドロックと協調スレッドプール枯渇を防ぐ内部ヘルパー
+    /// - Parameter cgImage: 認識およびピクセル解析対象の正立済み CGImage
+    /// - Parameter recognitionLanguages: 認識言語コード配列
+    /// - Parameter usesLanguageCorrection: 言語補正の有効/無効
+    /// - Returns: 認識された RecognizedBlock の配列
+    private static func enqueueRecognition(
+        on cgImage: CGImage,
+        recognitionLanguages: [String],
+        usesLanguageCorrection: Bool
+    ) async throws -> [RecognizedBlock] {
+        try Task.checkCancellation()
+
+        let sendableImage = UncheckedSendableImage(image: cgImage)
+        // キュー待機中に親 Task がキャンセルされたかを安全に伝搬するためのロック保護フラグ
+        let cancelledFlag = OSAllocatedUnfairLock(initialState: false)
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                recognitionQueue.async {
+                    if cancelledFlag.withLock({ $0 }) {
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    do {
+                        let blocks = try Self.performRecognition(
+                            on: sendableImage.image,
+                            recognitionLanguages: recognitionLanguages,
+                            usesLanguageCorrection: usesLanguageCorrection
+                        )
+                        continuation.resume(returning: blocks)
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        } onCancel: {
+            cancelledFlag.withLock { $0 = true }
+        }
     }
 
     /// 正立済み CGImage に対して VNRecognizeTextRequest とオフライン太字判定を同期実行する内部ヘルパー
