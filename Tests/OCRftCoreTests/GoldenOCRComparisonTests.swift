@@ -21,11 +21,13 @@ struct GoldenOCRComparisonTests {
             )
             let document = analyzer.analyze(blocks)
 
+            let ignoreOCRSpacing = fixtureCase.config.ignoreOCRSpacingDifferences ?? false
             let markdownDiff = GoldenOutputComparator.compare(
                 caseName: fixtureCase.name,
                 formatName: "markdown",
                 expected: fixtureCase.expectedMarkdown,
-                actual: document.markdown
+                actual: document.markdown,
+                ignoreOCRSpacingDifferences: ignoreOCRSpacing
             )
             #expect(markdownDiff == nil, Comment(rawValue: markdownDiff ?? ""))
 
@@ -33,7 +35,8 @@ struct GoldenOCRComparisonTests {
                 caseName: fixtureCase.name,
                 formatName: "html",
                 expected: fixtureCase.expectedHTML,
-                actual: document.html
+                actual: document.html,
+                ignoreOCRSpacingDifferences: ignoreOCRSpacing
             )
             #expect(htmlDiff == nil, Comment(rawValue: htmlDiff ?? ""))
         }
@@ -233,5 +236,24 @@ struct GoldenFixtureInfrastructureTests {
             #expect(diffMessage.contains("- L002: <p>期待テキスト</p>"))
             #expect(diffMessage.contains("+ L002: <p>実測テキスト</p>"))
         }
+
+        // ignoreOCRSpacingDifferences: true では境界半角スペース差を吸収し、装飾崩れは確実に検知すること
+        let spacingMatch = GoldenOutputComparator.compare(
+            caseName: "spacing_case",
+            formatName: "markdown",
+            expected: "- **操作性の維持：**クリック操作を安定させる\n- `A` / `B` の処理",
+            actual: "- **操作性の維持：** クリック操作を安定させる\n- `A`/`B`の処理",
+            ignoreOCRSpacingDifferences: true
+        )
+        #expect(spacingMatch == nil)
+
+        let brokenDecoration = GoldenOutputComparator.compare(
+            caseName: "spacing_case",
+            formatName: "markdown",
+            expected: "- **操作性の維持：**クリック操作を安定させる",
+            actual: "- **操作性の維持**： クリック操作を安定させる",
+            ignoreOCRSpacingDifferences: true
+        )
+        #expect(brokenDecoration != nil)
     }
 }

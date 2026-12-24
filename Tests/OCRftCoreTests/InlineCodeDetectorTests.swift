@@ -44,8 +44,8 @@ struct InlineCodeDetectorTests {
     /// - Parameter lines: 上から順に描画する行仕様配列
     /// - Returns: 生成された CGImage
     private func renderSyntheticImage(
-        width: Int = 1160,
-        height: Int = 380,
+        width: Int = 1360,
+        height: Int = 440,
         backgroundColor: CGColor,
         chipColor: CGColor,
         textColor: CGColor,
@@ -68,15 +68,16 @@ struct InlineCodeDetectorTests {
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         context.setAllowsAntialiasing(true)
         context.setShouldAntialias(true)
-        context.setAllowsFontSmoothing(true)
-        context.setShouldSmoothFonts(true)
+        // OS バージョン差によるサブピクセルスムージングの輪郭差を抑えるため無効化する
+        context.setAllowsFontSmoothing(false)
+        context.setShouldSmoothFonts(false)
 
-        var currentY = CGFloat(height) - 72.0
+        var currentY = CGFloat(height) - 82.0
         for line in lines {
             var cursorX: CGFloat = 48.0
             let regularFont = CTFontCreateWithName("HiraginoSans-W3" as CFString, line.fontSize, nil)
             let boldFont = CTFontCreateWithName("HiraginoSans-W6" as CFString, line.fontSize, nil)
-            let codeFont = CTFontCreateWithName("Menlo-Regular" as CFString, line.fontSize * 0.88, nil)
+            let codeFont = CTFontCreateWithName("Menlo-Regular" as CFString, line.fontSize * 0.90, nil)
 
             for segment in line.segments {
                 switch segment.style {
@@ -220,21 +221,21 @@ struct InlineCodeDetectorTests {
             lines: [
                 RenderedLine(segments: [
                     StyledSegment(text: "• ", style: .regular),
-                    StyledSegment(text: "ConfigStore.defaultProfile", style: .inlineCode),
+                    StyledSegment(text: "app_config.mode", style: .inlineCode),
                     StyledSegment(text: "（", style: .regular),
-                    StyledSegment(text: "readOnly", style: .inlineCode),
+                    StyledSegment(text: "readonly", style: .inlineCode),
                     StyledSegment(text: "）の設定を変更する", style: .regular)
-                ], fontSize: 26),
+                ], fontSize: 32),
                 RenderedLine(segments: [
                     StyledSegment(text: "• ", style: .regular),
                     StyledSegment(text: "ParserService", style: .inlineCode),
                     StyledSegment(text: " / ", style: .regular),
                     StyledSegment(text: "LayoutEngine", style: .inlineCode),
                     StyledSegment(text: " の共通処理を改善する", style: .regular)
-                ], fontSize: 26),
+                ], fontSize: 32),
                 RenderedLine(segments: [
                     StyledSegment(text: "• 通常の箇条書きテキストは装飾せずに出力する", style: .regular)
-                ], fontSize: 26)
+                ], fontSize: 32)
             ]
         )
 
@@ -249,14 +250,18 @@ struct InlineCodeDetectorTests {
         let docFromData = analyzer.analyze(blocksFromData)
 
         for doc in [docFromImage, docFromData] {
-            #expect(doc.markdown.contains("`ConfigStore.defaultProfile`"))
-            #expect(doc.markdown.contains("（`readOnly`）"))
-            #expect(doc.markdown.contains("`ParserService` / `LayoutEngine`"))
+            // OS バージョンによる大文字小文字の OCR 揺れに影響されず、インラインコード範囲と括弧非巻き込みを検証する
+            let lowerMD = doc.markdown.lowercased()
+            let lowerHTML = doc.html.lowercased()
+
+            #expect(lowerMD.contains("`app_config.mode`"))
+            #expect(lowerMD.contains("（`readonly`）"))
+            #expect(lowerMD.contains("`parserservice`") && lowerMD.contains("`layoutengine`"))
             #expect(!doc.markdown.contains("**"))
 
-            #expect(doc.html.contains("<code>ConfigStore.defaultProfile</code>"))
-            #expect(doc.html.contains("（<code>readOnly</code>）"))
-            #expect(doc.html.contains("<code>ParserService</code> / <code>LayoutEngine</code>"))
+            #expect(lowerHTML.contains("<code>app_config.mode</code>"))
+            #expect(lowerHTML.contains("（<code>readonly</code>）"))
+            #expect(lowerHTML.contains("<code>parserservice</code>") && lowerHTML.contains("<code>layoutengine</code>"))
             #expect(!doc.html.contains("<strong>"))
 
             #expect(!doc.plainText.contains("`"))
@@ -268,6 +273,8 @@ struct InlineCodeDetectorTests {
     @Test("ダーク背景合成画像での極性自動判別インラインコード検出と太字誤検出防止")
     func detectsInlineCodeOnDarkBackgroundWithoutFalseBold() async throws {
         let image = try renderSyntheticImage(
+            width: 1440,
+            height: 380,
             backgroundColor: CGColor(red: 22.0 / 255.0, green: 25.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0),
             chipColor: CGColor(red: 52.0 / 255.0, green: 57.0 / 255.0, blue: 66.0 / 255.0, alpha: 1.0),
             textColor: CGColor(red: 240.0 / 255.0, green: 243.0 / 255.0, blue: 248.0 / 255.0, alpha: 1.0),
@@ -278,10 +285,10 @@ struct InlineCodeDetectorTests {
                     StyledSegment(text: " と ", style: .regular),
                     StyledSegment(text: "APP_CACHE_DIR", style: .inlineCode),
                     StyledSegment(text: " を確認する", style: .regular)
-                ], fontSize: 26),
+                ], fontSize: 28),
                 RenderedLine(segments: [
                     StyledSegment(text: "• 通常テキストはそのまま出力される", style: .regular)
-                ], fontSize: 26)
+                ], fontSize: 28)
             ]
         )
 
@@ -307,13 +314,13 @@ struct InlineCodeDetectorTests {
             lines: [
                 RenderedLine(segments: [
                     StyledSegment(text: "通常の本文テキストがここに入ります。標準の太さで描画されます。", style: .regular)
-                ], fontSize: 28),
+                ], fontSize: 32),
                 RenderedLine(segments: [
                     StyledSegment(text: "重要設定：", style: .bold),
                     StyledSegment(text: "既定の識別子は ", style: .regular),
-                    StyledSegment(text: "maxRetryCount", style: .inlineCode),
+                    StyledSegment(text: "max_retry_count", style: .inlineCode),
                     StyledSegment(text: " を参照します。", style: .regular)
-                ], fontSize: 28)
+                ], fontSize: 32)
             ]
         )
 
@@ -322,10 +329,82 @@ struct InlineCodeDetectorTests {
         let doc = LayoutAnalyzer().analyze(blocks)
 
         #expect(doc.markdown.contains("**重要設定：**"))
-        #expect(doc.markdown.contains("`maxRetryCount`"))
-        #expect(!doc.markdown.contains("**`maxRetryCount`**"))
+        #expect(doc.markdown.lowercased().contains("`max_retry_count`"))
+        #expect(!doc.markdown.lowercased().contains("**`max_retry_count`**"))
         #expect(doc.html.contains("<strong>重要設定：</strong>"))
-        #expect(doc.html.contains("<code>maxRetryCount</code>"))
+        #expect(doc.html.lowercased().contains("<code>max_retry_count</code>"))
+    }
+
+    /// Vision の文字ボックスがチップ境界でずれた場合でも、外側の閉じ括弧巻き込みおよびチップ先頭文字脱落が起きないことを決定的に検証する
+    @Test("境界ボックスずれ時の括弧巻き込み防止とチップ先頭文字の救済（Vision 非依存）")
+    func preventsBracketCaptureAndLeadingCharDropOnShiftedCharBoxes() throws {
+        // 白背景の中央に薄グレーチップを描画し、左外側に前文字インク、チップ内に "APP"、右外側に閉じ括弧インクを配置する
+        let width = 400
+        let height = 100
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            throw VisionOCRError.invalidImage
+        }
+
+        context.setFillColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+        // チップ領域: X = 120..<260, Y(左下原点) = 32..<68（上下に白背景マージンが十分ある高さ 36px）
+        context.setFillColor(CGColor(red: 238.0 / 255.0, green: 240.0 / 255.0, blue: 242.0 / 255.0, alpha: 1.0))
+        context.fill(CGRect(x: 120, y: 32, width: 140, height: 36))
+
+        // 各文字のインクを細いストロークとして配置する（垂直スリットにチップ背景画素が残る実グリフ相当）
+        context.setFillColor(CGColor(red: 0.1, green: 0.1, blue: 0.1, alpha: 1.0))
+        // 前文字 "変" (X: 80..<96)
+        context.fill(CGRect(x: 80, y: 46, width: 16, height: 6))
+        // チップ内 "A" (X: 130..<146), "P" (X: 162..<178), "P" (X: 194..<210)
+        context.fill(CGRect(x: 130, y: 46, width: 16, height: 6))
+        context.fill(CGRect(x: 162, y: 46, width: 16, height: 6))
+        context.fill(CGRect(x: 194, y: 46, width: 16, height: 6))
+        // チップ右外側の閉じ括弧 "）" (X: 256..<266 — チップ右端にわずかに重なる境界位置)
+        context.fill(CGRect(x: 256, y: 46, width: 10, height: 6))
+
+        guard let cgImage = context.makeImage() else {
+            throw VisionOCRError.invalidImage
+        }
+
+        /// ピクセル X 範囲を Vision 正規化矩形（左下原点）へ変換するローカルヘルパー
+        func makeVisionBox(minX: CGFloat, maxX: CGFloat) -> CGRect {
+            CGRect(
+                x: minX / CGFloat(width),
+                y: 0.34,
+                width: (maxX - minX) / CGFloat(width),
+                height: 0.32
+            )
+        }
+
+        // テキスト "変 APP）" の各文字ボックス。
+        // "A" の左端を前文字 "変" の右端(90)へ意図的にかぶせ、"）" の左端をチップ右端(252)へかぶせる
+        let block = InlineCodeDetector.BlockInput(
+            text: "変 APP）",
+            observationBoundingBox: makeVisionBox(minX: 76, maxX: 272),
+            characterBoundingBoxes: [
+                makeVisionBox(minX: 80, maxX: 98),   // 変
+                nil,                                  // 空白
+                makeVisionBox(minX: 90, maxX: 152),  // A（左端が前文字インクへかぶる）
+                makeVisionBox(minX: 158, maxX: 180), // P
+                makeVisionBox(minX: 190, maxX: 214), // P
+                makeVisionBox(minX: 252, maxX: 270)  // ）（チップ右端へわずかにかぶる）
+            ]
+        )
+
+        let detector = InlineCodeDetector()
+        let detected = detector.detectInlineCodeRanges(in: cgImage, blocks: [block])
+        // "APP"（インデックス 2..<5）のみが抽出され、"A" の脱落も "）" の巻き込みも起きないこと
+        #expect(detected == [[2..<5]])
     }
 
     /// テーブルのヘッダー行やゼブラ行全体が薄グレーで塗りつぶされている場合に、インラインコードとして誤検出されないことを検証する

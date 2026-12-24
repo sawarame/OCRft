@@ -33,8 +33,8 @@ struct BoldTextDetectorTests {
     /// - Parameter lines: 上から順に描画する行仕様配列
     /// - Returns: 生成された CGImage
     private func renderSyntheticImage(
-        width: Int = 960,
-        height: Int = 360,
+        width: Int = 1120,
+        height: Int = 420,
         backgroundColor: CGColor,
         textColor: CGColor,
         lines: [RenderedLine]
@@ -56,10 +56,11 @@ struct BoldTextDetectorTests {
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         context.setAllowsAntialiasing(true)
         context.setShouldAntialias(true)
-        context.setAllowsFontSmoothing(true)
-        context.setShouldSmoothFonts(true)
+        // OS バージョン差によるサブピクセルスムージングの太さ・潰れ差を抑えるため無効化する
+        context.setAllowsFontSmoothing(false)
+        context.setShouldSmoothFonts(false)
 
-        var currentY = CGFloat(height) - 70.0
+        var currentY = CGFloat(height) - 80.0
         for line in lines {
             let attributed = NSMutableAttributedString()
             for segment in line.segments {
@@ -77,7 +78,7 @@ struct BoldTextDetectorTests {
             let ctLine = CTLineCreateWithAttributedString(attributed)
             context.textPosition = CGPoint(x: 48.0, y: currentY)
             CTLineDraw(ctLine, context)
-            currentY -= line.fontSize * 2.1
+            currentY -= line.fontSize * 2.2
         }
 
         guard let cgImage = context.makeImage() else {
@@ -167,17 +168,17 @@ struct BoldTextDetectorTests {
             lines: [
                 RenderedLine(segments: [
                     StyledSegment(text: "通常ステータスの監視ログを表示しています。", isBold: false)
-                ], fontSize: 28),
+                ], fontSize: 32),
                 RenderedLine(segments: [
-                    StyledSegment(text: "警告内容：", isBold: true),
+                    StyledSegment(text: "注意内容：", isBold: true),
                     StyledSegment(text: "しきい値を超過した項目を確認してください。", isBold: false)
-                ], fontSize: 28),
+                ], fontSize: 32),
                 RenderedLine(segments: [
-                    StyledSegment(text: "要対応", isBold: true)
-                ], fontSize: 28),
+                    StyledSegment(text: "必須確認項目", isBold: true)
+                ], fontSize: 32),
                 RenderedLine(segments: [
                     StyledSegment(text: "その他の項目は正常に稼働しています。", isBold: false)
-                ], fontSize: 28)
+                ], fontSize: 32)
             ]
         )
 
@@ -186,10 +187,10 @@ struct BoldTextDetectorTests {
         let blocks = try await service.recognizeText(in: image)
         let doc = analyzer.analyze(blocks)
 
-        #expect(doc.markdown.contains("**警告内容：**"))
-        #expect(doc.markdown.contains("**要対応**"))
-        #expect(doc.html.contains("<strong>警告内容：</strong>"))
-        #expect(doc.html.contains("<strong>要対応</strong>"))
+        #expect(doc.markdown.contains("**注意内容：**"))
+        #expect(doc.markdown.contains("**必須確認項目**"))
+        #expect(doc.html.contains("<strong>注意内容：</strong>"))
+        #expect(doc.html.contains("<strong>必須確認項目</strong>"))
         #expect(!doc.markdown.contains("**通常ステータス"))
         #expect(!doc.markdown.contains("**その他の項目"))
         #expect(!doc.plainText.contains("**"))

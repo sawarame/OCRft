@@ -762,20 +762,23 @@ public struct InlineCodeDetector: Sendable {
         // 各非空白文字について、Vision の粗い文字ボックスと実際のピクセルインク塊から精細な水平範囲を推定する
         let nonWhitespaceIndices = chars.indices.filter { !chars[$0].isWhitespace }
         var refinedCharRanges: [Int: (minX: Double, maxX: Double)] = [:]
+        var rawCharRanges: [Int: (minX: Double, maxX: Double)] = [:]
         refinedCharRanges.reserveCapacity(nonWhitespaceIndices.count)
+        rawCharRanges.reserveCapacity(nonWhitespaceIndices.count)
         let maxLeftDrift = max(3.0, Double(bandYRange.count) * 0.45)
-        var previousInkMaxX: Double?
+        var previousAdjacentInkMaxX: Double?
+        var lastNonWhitespaceInkMaxX: Double?
         var previousCharIndex: Int?
 
         for (pos, idx) in nonWhitespaceIndices.enumerated() {
-            // 直前に空白を挟んだ場合は連続文字ではないため、前文字の実インク位置を引き継がない
+            // 直前に空白を挟んだ場合は連続文字ではないため、左ドリフト探索用の隣接右端は引き継がない
             if let prevIdx = previousCharIndex, idx != prevIdx + 1 {
-                previousInkMaxX = nil
+                previousAdjacentInkMaxX = nil
             }
 
             guard idx < characterBoundingBoxes.count,
                   let charBox = characterBoundingBoxes[idx] else {
-                previousInkMaxX = nil
+                previousAdjacentInkMaxX = nil
                 previousCharIndex = idx
                 continue
             }
@@ -800,10 +803,12 @@ public struct InlineCodeDetector: Sendable {
                 }
             }
 
+            rawCharRanges[idx] = (rawMinX, clipMaxX)
             let refined = refineCharacterHorizontalRange(
                 rawMinX: rawMinX,
                 clipMaxX: clipMaxX,
-                previousInkMaxX: previousInkMaxX,
+                previousAdjacentInkMaxX: previousAdjacentInkMaxX,
+                lastNonWhitespaceInkMaxX: lastNonWhitespaceInkMaxX,
                 maxLeftDrift: maxLeftDrift,
                 bandYRange: bandYRange,
                 pageBackground: pageBackground,
@@ -812,7 +817,8 @@ public struct InlineCodeDetector: Sendable {
                 in: image
             )
             refinedCharRanges[idx] = refined
-            previousInkMaxX = refined.maxX
+            previousAdjacentInkMaxX = refined.maxX
+            lastNonWhitespaceInkMaxX = max(lastNonWhitespaceInkMaxX ?? refined.maxX, refined.maxX)
             previousCharIndex = idx
         }
 
@@ -835,15 +841,40 @@ public struct InlineCodeDetector: Sendable {
                 let overlap = max(0.0, min(charMaxX, runMaxX) - max(charMinX, runMinX))
                 let overlapRatio = overlap / charWidth
 
-                // チップ外の括弧や区切り記号を巻き込まないよう、中心内包または高い水平重なり率を要求する
-                let isInsideRun = overlapRatio >= 0.55 || (charCenterX >= runMinX && charCenterX <= runMaxX && overlapRatio >= 0.45)
+                // チップ外の全角括弧や句読点・区切り記号を巻き込まないよう、括弧類にはより厳しい内側一致を要求する
+                let isBracketLike = Self.isBoundaryBracketCharacter(chars[idx])
+                let isInsideRun: Bool
+                if isBracketLike {
+                    isInsideRun = overlapRatio >= 0.75 && charCenterX >= runMinX + 1.0 && charCenterX <= runMaxX - 1.0
+                } else {
+                    isInsideRun = overlapRatio >= 0.55 || (charCenterX >= runMinX && charCenterX <= runMaxX && overlapRatio >= 0.45)
+                }
                 if isInsideRun {
                     matchedIndices.append(idx)
                 }
             }
 
-            guard let first = matchedIndices.first, let last = matchedIndices.last else {
+            guard var first = matchedIndices.first, var last = matchedIndices.last else {
                 continue
+            }
+
+            // 空白を挟まず隣接する識別子文字（例: APP_LOG_LEVEL の先頭 A）が Vision の文字枠ずれで
+            // チップ境界からわずかに外れた場合、元ボックスがチップと十分重なっていれば救済してトークン分断を防ぐ
+            while first > 0 && Self.isIdentifierTokenCharacter(chars[first - 1]) {
+                let candidateIdx = first - 1
+                if Self.rawRangeOverlapsChipRun(rawCharRanges[candidateIdx], runMinX: runMinX, runMaxX: runMaxX) {
+                    first = candidateIdx
+                } else {
+                    break
+                }
+            }
+            while last + 1 < chars.count && Self.isIdentifierTokenCharacter(chars[last + 1]) {
+                let candidateIdx = last + 1
+                if Self.rawRangeOverlapsChipRun(rawCharRanges[candidateIdx], runMinX: runMinX, runMaxX: runMaxX) {
+                    last = candidateIdx
+                } else {
+                    break
+                }
             }
 
             // 同一チップ区間内に含まれる先頭〜末尾文字（チップ内部の空白を含む）を 1 スパンとする
@@ -855,6 +886,16 @@ public struct InlineCodeDetector: Sendable {
             while upper > lower && chars[upper - 1].isWhitespace {
                 upper -= 1
             }
+
+            // チップ外側の囲み括弧（例: （`readonly`）の閉じ括弧 ））が境界誤差で取り込まれた場合はトリミングする
+            (lower, upper) = Self.trimUnmatchedBoundaryBrackets(lower: lower, upper: upper, in: chars)
+            while lower < upper && chars[lower].isWhitespace {
+                lower += 1
+            }
+            while upper > lower && chars[upper - 1].isWhitespace {
+                upper -= 1
+            }
+
             if lower < upper {
                 ranges.append(lower..<upper)
             }
@@ -863,10 +904,110 @@ public struct InlineCodeDetector: Sendable {
         return RecognizedBlock.normalizeRanges(ranges, textLength: chars.count)
     }
 
+    /// 境界の囲み括弧（全角・半角の丸括弧・角括弧・鉤括弧）かを判定する
+    /// - Parameter character: 判定対象の文字
+    /// - Returns: 境界括弧文字であれば true
+    private static func isBoundaryBracketCharacter(_ character: Character) -> Bool {
+        switch character {
+        case "(", ")", "（", "）", "[", "]", "【", "】", "「", "」", "『", "』":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// 識別子トークンの一部（英数字・アンダースコア）かを判定する
+    /// - Parameter character: 判定対象の文字
+    /// - Returns: 英数字または `_` であれば true
+    private static func isIdentifierTokenCharacter(_ character: Character) -> Bool {
+        character.isASCII && (character.isLetter || character.isNumber || character == "_")
+    }
+
+    /// Vision の元文字ボックスがチップ水平区間と有意に重なっているかを判定する
+    /// - Parameter rawRange: クリップ済みの元文字ボックス水平範囲
+    /// - Parameter runMinX: チップ左端 X 座標
+    /// - Parameter runMaxX: チップ右端 X 座標
+    /// - Returns: 中心内包または 35% 以上の水平重なりがあれば true
+    private static func rawRangeOverlapsChipRun(
+        _ rawRange: (minX: Double, maxX: Double)?,
+        runMinX: Double,
+        runMaxX: Double
+    ) -> Bool {
+        guard let rawRange else { return false }
+        let width = max(1.0, rawRange.maxX - rawRange.minX)
+        let center = (rawRange.minX + rawRange.maxX) / 2.0
+        let overlap = max(0.0, min(rawRange.maxX, runMaxX) - max(rawRange.minX, runMinX))
+        return (overlap / width) >= 0.35 || (center >= runMinX && center <= runMaxX)
+    }
+
+    /// スパンの先頭・末尾に孤立して取り込まれた未対応の囲み括弧を安全に除外する
+    /// - Parameter lower: スパン開始文字インデックス
+    /// - Parameter upper: スパン終了文字インデックス（排他的）
+    /// - Parameter chars: ブロックの文字配列
+    /// - Returns: 未対応境界括弧を除去した `(lower, upper)` タプル
+    private static func trimUnmatchedBoundaryBrackets(
+        lower: Int,
+        upper: Int,
+        in chars: [Character]
+    ) -> (Int, Int) {
+        let closingToOpening: [Character: Character] = [
+            ")": "(",
+            "）": "（",
+            "]": "[",
+            "】": "【",
+            "」": "「",
+            "』": "『"
+        ]
+        let openingToClosing: [Character: Character] = [
+            "(": ")",
+            "（": "）",
+            "[": "]",
+            "【": "】",
+            "「": "」",
+            "『": "』"
+        ]
+
+        var trimmedLower = lower
+        var trimmedUpper = upper
+        var changed = true
+
+        while changed && trimmedLower < trimmedUpper {
+            changed = false
+            let slice = chars[trimmedLower..<trimmedUpper]
+
+            // 末尾が閉じ括弧かつスパン内に対応する開き括弧が不足している場合は外側の囲み括弧とみなして除外する
+            let lastChar = chars[trimmedUpper - 1]
+            if let opener = closingToOpening[lastChar] {
+                let openCount = slice.filter { $0 == opener }.count
+                let closeCount = slice.filter { $0 == lastChar }.count
+                if closeCount > openCount {
+                    trimmedUpper -= 1
+                    changed = true
+                    continue
+                }
+            }
+
+            // 先頭が開き括弧かつスパン内に対応する閉じ括弧が不足している場合は外側の囲み括弧とみなして除外する
+            let firstChar = chars[trimmedLower]
+            if let closer = openingToClosing[firstChar] {
+                let openCount = slice.filter { $0 == firstChar }.count
+                let closeCount = slice.filter { $0 == closer }.count
+                if openCount > closeCount {
+                    trimmedLower += 1
+                    changed = true
+                    continue
+                }
+            }
+        }
+
+        return (trimmedLower, trimmedUpper)
+    }
+
     /// Vision の文字矩形内の実インク列から、右余白や隣接文字のはみ出しを除いた当該文字の実際の水平範囲を推定する
     /// - Parameter rawMinX: Vision 文字矩形の左端ピクセル座標
     /// - Parameter clipMaxX: 次文字の左端等でクリップした右端ピクセル座標
-    /// - Parameter previousInkMaxX: 空白を挟まず隣接する直前文字の実インク右端座標（存在しない場合は nil）
+    /// - Parameter previousAdjacentInkMaxX: 空白を挟まず隣接する直前文字の実インク右端座標（存在しない場合は nil）
+    /// - Parameter lastNonWhitespaceInkMaxX: 空白の有無を問わず直前の非空白文字の実インク右端座標（存在しない場合は nil）
     /// - Parameter maxLeftDrift: Vision の右ドリフトを補正するため左方向へ遡る最大幅（ピクセル）
     /// - Parameter bandYRange: ブロック内の文字本体垂直走査範囲
     /// - Parameter pageBackground: 推定されたベース背景色
@@ -877,7 +1018,8 @@ public struct InlineCodeDetector: Sendable {
     private func refineCharacterHorizontalRange(
         rawMinX: Double,
         clipMaxX: Double,
-        previousInkMaxX: Double?,
+        previousAdjacentInkMaxX: Double?,
+        lastNonWhitespaceInkMaxX: Double?,
         maxLeftDrift: Double,
         bandYRange: Range<Int>,
         pageBackground: RGBColor,
@@ -925,16 +1067,30 @@ public struct InlineCodeDetector: Sendable {
             return clusters
         }
 
-        let forwardClusters = findInkClusters(in: x0..<x1)
+        // 直前の非空白文字の実インク右端が現在の Vision 矩形左端へはみ出している場合は、その右側を優先して探索する
+        let minValidX: Int
+        if let lastInkMax = lastNonWhitespaceInkMaxX {
+            minValidX = min(x1 - 1, max(x0, Int(floor(lastInkMax))))
+        } else {
+            minValidX = x0
+        }
 
-        // 1. Vision 矩形の左端近傍（+2px 以内）に自分のインクが存在すればそのまま採用する
-        if let first = forwardClusters.first, first.lowerBound <= x0 + 2 {
+        let forwardClusters: [Range<Int>]
+        if minValidX > x0 {
+            let trimmedClusters = findInkClusters(in: minValidX..<x1)
+            forwardClusters = trimmedClusters.isEmpty ? findInkClusters(in: x0..<x1) : trimmedClusters
+        } else {
+            forwardClusters = findInkClusters(in: x0..<x1)
+        }
+
+        // 1. 探索開始近傍（+2px 以内）に自分のインクが存在すればそのまま採用する
+        if let first = forwardClusters.first, first.lowerBound <= minValidX + 2 {
             return (Double(first.lowerBound), Double(first.upperBound))
         }
 
         // 2. 左端近傍が空（Vision の右ドリフトにより自分の実インクが直左に残っている）場合は、
-        //    直前文字の実インク右端を越えない範囲で左側の近接インク塊をフォールバック探索する
-        if let prevMax = previousInkMaxX {
+        //    隣接する直前文字の実インク右端を越えない範囲で左側の近接インク塊をフォールバック探索する
+        if let prevMax = previousAdjacentInkMaxX {
             let leftSearchStart = max(0, Int(floor(max(prevMax + 1.0, rawMinX - maxLeftDrift))))
             let leftSearchEnd = min(image.width, x0 + 1)
             if leftSearchEnd > leftSearchStart {

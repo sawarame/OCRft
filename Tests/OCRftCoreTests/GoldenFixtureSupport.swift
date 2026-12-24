@@ -7,17 +7,22 @@ struct GoldenFixtureConfig: Decodable, Equatable, Sendable {
     let recognitionLanguages: [String]?
     /// 言語補正の有効/無効（省略時は既定値 true を使用）
     let usesLanguageCorrection: Bool?
+    /// OS バージョン間の OCR 出力における日本語・記号・インライン装飾境界の半角スペース差を正規化して比較するかどうか（既定は false）
+    let ignoreOCRSpacingDifferences: Bool?
 
     /// GoldenFixtureConfig を初期化する
     /// - Parameter recognitionLanguages: 認識言語コード一覧
     /// - Parameter usesLanguageCorrection: 言語補正の有効/無効
+    /// - Parameter ignoreOCRSpacingDifferences: 境界スペース差を正規化して比較する場合は true
     /// - Returns: 初期化された GoldenFixtureConfig インスタンス
     init(
         recognitionLanguages: [String]? = nil,
-        usesLanguageCorrection: Bool? = nil
+        usesLanguageCorrection: Bool? = nil,
+        ignoreOCRSpacingDifferences: Bool? = nil
     ) {
         self.recognitionLanguages = recognitionLanguages
         self.usesLanguageCorrection = usesLanguageCorrection
+        self.ignoreOCRSpacingDifferences = ignoreOCRSpacingDifferences
     }
 
     /// 設定値に応じた VisionOCRService インスタンスを生成する
@@ -324,20 +329,60 @@ enum GoldenOutputComparator {
         return normalized
     }
 
+    /// OS バージョン間の Apple Vision 出力で揺れやすい「日本語・記号・インライン装飾タグ境界の半角スペース有無」を正規化する
+    /// - Parameter text: 改行正規化済みの文字列
+    /// - Returns: 境界の非本質的な半角スペース差を統一した文字列
+    static func normalizeOCRSpacing(_ text: String) -> String {
+        text
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line -> String in
+                let raw = String(line)
+                // 行頭インデント（HTML の 2 スペースインデントやリスト記号 `- `）は構造として厳密に保持する
+                let leadingSpaces = raw.prefix(while: { $0 == " " })
+                let body = String(raw.dropFirst(leadingSpaces.count))
+
+                let listPrefix: String
+                let content: String
+                if body.hasPrefix("- ") {
+                    listPrefix = "- "
+                    content = String(body.dropFirst(2))
+                } else {
+                    listPrefix = ""
+                    content = body
+                }
+
+                // 記号・全角文字・インライン装飾境界に隣接する任意半角スペース差を吸収する
+                var normalized = content
+                    .replacingOccurrences(of: #" {2,}"#, with: " ", options: .regularExpression)
+                    .replacingOccurrences(of: #" ?([/／（）「」『』【】：:、。]) ?"#, with: "$1", options: .regularExpression)
+                    .replacingOccurrences(of: #" ?(`|</?code>|</?strong>|\*\*) ?"#, with: "$1", options: .regularExpression)
+                // 連続スペースが残っていれば 1 つへ畳み込む
+                normalized = normalized.replacingOccurrences(of: #" {2,}"#, with: " ", options: .regularExpression)
+                return String(leadingSpaces) + listPrefix + normalized
+            }
+            .joined(separator: "\n")
+    }
+
     /// 期待文字列と実測文字列を正規化後に完全一致比較し、不一致時のみ差分メッセージを返す
     /// - Parameter caseName: フィクスチャケース名
     /// - Parameter formatName: 出力フォーマット名（例: "markdown" / "html"）
     /// - Parameter expected: 期待値文字列
     /// - Parameter actual: 実測値文字列
+    /// - Parameter ignoreOCRSpacingDifferences: OS 間の非本質的な境界スペース差を正規化して比較する場合は true
     /// - Returns: 一致時は nil、不一致時はケース名・フォーマット名・行差分を含むメッセージ
     static func compare(
         caseName: String,
         formatName: String,
         expected: String,
-        actual: String
+        actual: String,
+        ignoreOCRSpacingDifferences: Bool = false
     ) -> String? {
-        let normalizedExpected = normalize(expected)
-        let normalizedActual = normalize(actual)
+        var normalizedExpected = normalize(expected)
+        var normalizedActual = normalize(actual)
+        if ignoreOCRSpacingDifferences {
+            normalizedExpected = normalizeOCRSpacing(normalizedExpected)
+            normalizedActual = normalizeOCRSpacing(normalizedActual)
+        }
         if normalizedExpected == normalizedActual {
             return nil
         }

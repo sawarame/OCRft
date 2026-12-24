@@ -578,16 +578,19 @@ public struct BoldTextDetector: Sendable {
             }
         }
 
-        // 4. 太字スパン直後のラベル区切りコロン（`:` / `：`）が実際に太字ドット径を持つ場合はスパンへ含める
+        // 4. 太字スパン直後のラベル区切りコロン（`:` / `：`）が太字ドット径を持つ場合はスパンへ含める
         var expandedSpans: [Range<Int>] = []
         for span in verifiedSpans {
             var upper = span.upperBound
             if upper < count,
                !block.excludedIndices.contains(upper),
                chars[upper] == ":" || chars[upper] == "：" {
+                // コロン直後にスペースが認識されて文字枠が広がった場合や微小領域で測定不可となった場合でも
+                // 太字ラベル末尾の区切りコロンが安定して含まれるよう、緩やかな閾値で判定する
+                let hasMeasurement = block.measurements[upper] != nil
                 let colonRunRatio = runRatios[upper] ?? 0.0
                 let colonRatio = ratios[upper] ?? 0.0
-                if colonRunRatio >= 1.25 || colonRatio >= 1.20 {
+                if !hasMeasurement || colonRunRatio >= 1.12 || colonRatio >= 1.10 {
                     upper += 1
                 }
             }
