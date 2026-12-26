@@ -221,7 +221,7 @@ struct InlineCodeDetectorTests {
             lines: [
                 RenderedLine(segments: [
                     StyledSegment(text: "• ", style: .regular),
-                    StyledSegment(text: "app_config.mode", style: .inlineCode),
+                    StyledSegment(text: "app_config_mode", style: .inlineCode),
                     StyledSegment(text: "（", style: .regular),
                     StyledSegment(text: "readonly", style: .inlineCode),
                     StyledSegment(text: "）の設定を変更する", style: .regular)
@@ -254,12 +254,12 @@ struct InlineCodeDetectorTests {
             let lowerMD = doc.markdown.lowercased()
             let lowerHTML = doc.html.lowercased()
 
-            #expect(lowerMD.contains("`app_config.mode`"))
+            #expect(lowerMD.contains("`app_config_mode`"))
             #expect(lowerMD.contains("（`readonly`）"))
             #expect(lowerMD.contains("`parserservice`") && lowerMD.contains("`layoutengine`"))
             #expect(!doc.markdown.contains("**"))
 
-            #expect(lowerHTML.contains("<code>app_config.mode</code>"))
+            #expect(lowerHTML.contains("<code>app_config_mode</code>"))
             #expect(lowerHTML.contains("（<code>readonly</code>）"))
             #expect(lowerHTML.contains("<code>parserservice</code>") && lowerHTML.contains("<code>layoutengine</code>"))
             #expect(!doc.html.contains("<strong>"))
@@ -405,6 +405,119 @@ struct InlineCodeDetectorTests {
         let detected = detector.detectInlineCodeRanges(in: cgImage, blocks: [block])
         // "APP"（インデックス 2..<5）のみが抽出され、"A" の脱落も "）" の巻き込みも起きないこと
         #expect(detected == [[2..<5]])
+    }
+
+    /// ダーク背景で隣接インラインコードの背景チップ領域が通常文字のバウンディングボックスへ食い込んだ場合でも、チップ領域除外により太字誤検出が起きないことを決定的に検証する
+    @Test("ダーク背景で隣接チップが文字枠に食い込む場合の太字誤検出防止（Vision 非依存）")
+    func preventsFalseBoldWhenAdjacentDarkChipOverlapsCharacterBox() throws {
+        // ダーク背景上に通常文字の行と、右側に明るいグレーチップが隣接する1文字（"と"）を描画する
+        let width = 600
+        let height = 220
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            throw VisionOCRError.invalidImage
+        }
+
+        context.setFillColor(CGColor(red: 22.0 / 255.0, green: 25.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setAllowsAntialiasing(true)
+        context.setShouldAntialias(true)
+        context.setAllowsFontSmoothing(false)
+        context.setShouldSmoothFonts(false)
+
+        let font = CTFontCreateWithName("HiraginoSans-W3" as CFString, 28.0, nil)
+        let textColor = CGColor(red: 240.0 / 255.0, green: 243.0 / 255.0, blue: 248.0 / 255.0, alpha: 1.0)
+        let chipColor = CGColor(red: 58.0 / 255.0, green: 64.0 / 255.0, blue: 74.0 / 255.0, alpha: 1.0)
+
+        // 上段（ベースライン用の通常テキスト行）: Y(左下原点) = 140
+        let baselineAttr = NSAttributedString(
+            string: "通常テキストはそのまま出力される",
+            attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): textColor
+            ]
+        )
+        let baselineLine = CTLineCreateWithAttributedString(baselineAttr)
+        context.textPosition = CGPoint(x: 40, y: 140)
+        CTLineDraw(baselineLine, context)
+
+        // 下段: X=40 に "と" を描画し、直後の X=80..<240 にダークモード用インラインコードチップを配置する
+        let charAttr = NSAttributedString(
+            string: "と",
+            attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): textColor
+            ]
+        )
+        let charLine = CTLineCreateWithAttributedString(charAttr)
+        context.textPosition = CGPoint(x: 40, y: 54)
+        CTLineDraw(charLine, context)
+
+        context.setFillColor(chipColor)
+        context.fill(CGRect(x: 80, y: 44, width: 160, height: 42))
+
+        guard let cgImage = context.makeImage() else {
+            throw VisionOCRError.invalidImage
+        }
+
+        func makeBox(minX: CGFloat, maxX: CGFloat, minY: CGFloat, maxY: CGFloat) -> CGRect {
+            CGRect(
+                x: minX / CGFloat(width),
+                y: minY / CGFloat(height),
+                width: (maxX - minX) / CGFloat(width),
+                height: (maxY - minY) / CGFloat(height)
+            )
+        }
+
+        // 上段の各文字ボックス（X=40 から 28px 刻み）
+        let baselineText = "通常テキストはそのまま出力される"
+        let baselineCharBoxes: [CGRect?] = (0..<baselineText.count).map { idx in
+            let x0 = CGFloat(40 + idx * 28)
+            return makeBox(minX: x0, maxX: x0 + 28, minY: 132, maxY: 172)
+        }
+        let baselineBlock = BoldTextDetector.BlockInput(
+            text: baselineText,
+            observationBoundingBox: makeBox(minX: 40, maxX: 40 + CGFloat(baselineText.count * 28), minY: 132, maxY: 172),
+            characterBoundingBoxes: baselineCharBoxes
+        )
+
+        // 下段の "と" の文字ボックスを意図的に右隣のチップ領域 (X=80..<108) まで大きく食い込ませる
+        let targetBlock = BoldTextDetector.BlockInput(
+            text: "とA",
+            observationBoundingBox: makeBox(minX: 38, maxX: 240, minY: 44, maxY: 86),
+            characterBoundingBoxes: [
+                makeBox(minX: 38, maxX: 108, minY: 44, maxY: 86),  // "と"（右端がチップへ 28px 食い込む）
+                makeBox(minX: 90, maxX: 120, minY: 44, maxY: 86)   // "A"（チップ内・除外対象）
+            ]
+        )
+
+        let boldDetector = BoldTextDetector()
+        // チップ領域を除外しない場合は食い込んだチップ背景の影響で "と" が誤って太字判定されること
+        let detectedWithoutChipExclusion = boldDetector.detectBoldRanges(
+            in: cgImage,
+            blocks: [baselineBlock, targetBlock],
+            excludedRanges: [[], [1..<2]],
+            excludedPixelXRuns: []
+        )
+        #expect(detectedWithoutChipExclusion == [[], [0..<1]])
+
+        let detectedWithChipExclusion = boldDetector.detectBoldRanges(
+            in: cgImage,
+            blocks: [baselineBlock, targetBlock],
+            excludedRanges: [[], [1..<2]],
+            excludedPixelXRuns: [[], [80..<240]]
+        )
+
+        // チップの水平ピクセル区間 (80..<240) を除外することで、"と" が太字誤検出されないこと
+        #expect(detectedWithChipExclusion == [[], []])
     }
 
     /// テーブルのヘッダー行やゼブラ行全体が薄グレーで塗りつぶされている場合に、インラインコードとして誤検出されないことを検証する

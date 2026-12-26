@@ -37,11 +37,13 @@ public struct BoldTextDetector: Sendable {
     /// - Parameter cgImage: OCR 認識に使用した正立済みの CGImage
     /// - Parameter observations: Vision が返した VNRecognizedTextObservation とトリミング済みテキストの対応配列
     /// - Parameter excludedRanges: インラインコード等として太字判定・ベースライン算出から除外する各ブロックの文字範囲配列
+    /// - Parameter excludedPixelXRuns: 背景チップ領域のはみ出し混入を防ぐため文字測定から除外する各ブロックの水平ピクセル区間配列
     /// - Returns: 入力配列と同じ順序で対応する太字文字インデックス範囲（`[Range<Int>]`）の配列
     public func detectBoldRanges(
         in cgImage: CGImage,
         observations: [(candidate: VNRecognizedText, observationBox: CGRect, trimmedText: String)],
-        excludedRanges: [[Range<Int>]] = []
+        excludedRanges: [[Range<Int>]] = [],
+        excludedPixelXRuns: [[Range<Int>]] = []
     ) -> [[Range<Int>]] {
         let inputs: [BlockInput] = observations.map { item in
             let charBoxes = Self.extractCharacterBoundingBoxes(
@@ -54,18 +56,25 @@ public struct BoldTextDetector: Sendable {
                 characterBoundingBoxes: charBoxes
             )
         }
-        return detectBoldRanges(in: cgImage, blocks: inputs, excludedRanges: excludedRanges)
+        return detectBoldRanges(
+            in: cgImage,
+            blocks: inputs,
+            excludedRanges: excludedRanges,
+            excludedPixelXRuns: excludedPixelXRuns
+        )
     }
 
     /// 任意の BlockInput 配列と元画像（CGImage）から、各ブロックの太字文字インデックス範囲配列を抽出する
     /// - Parameter cgImage: 解析対象の CGImage
     /// - Parameter blocks: 各テキストブロックの文字矩形入力配列
     /// - Parameter excludedRanges: インラインコード等として太字判定・ベースライン算出から除外する各ブロックの文字範囲配列
+    /// - Parameter excludedPixelXRuns: 背景チップ領域のはみ出し混入を防ぐため文字測定から除外する各ブロックの水平ピクセル区間配列
     /// - Returns: 入力配列と同じ順序で対応する太字文字インデックス範囲（`[Range<Int>]`）の配列
     public func detectBoldRanges(
         in cgImage: CGImage,
         blocks: [BlockInput],
-        excludedRanges: [[Range<Int>]] = []
+        excludedRanges: [[Range<Int>]] = [],
+        excludedPixelXRuns: [[Range<Int>]] = []
     ) -> [[Range<Int>]] {
         guard !blocks.isEmpty,
               let grayImage = GrayscaleBuffer(cgImage: cgImage) else {
@@ -75,7 +84,13 @@ public struct BoldTextDetector: Sendable {
         // 1. 各ブロック・各文字のピクセル特徴量（ストローク幅・実測グリフ高さ・最小ラン幅）を抽出する
         var measuredBlocks = blocks.enumerated().map { index, block in
             let blockExclusions = index < excludedRanges.count ? excludedRanges[index] : []
-            return measureBlock(block, in: grayImage, excludedRanges: blockExclusions)
+            let blockExcludedPixelXRuns = index < excludedPixelXRuns.count ? excludedPixelXRuns[index] : []
+            return measureBlock(
+                block,
+                in: grayImage,
+                excludedRanges: blockExclusions,
+                excludedPixelXRuns: blockExcludedPixelXRuns
+            )
         }
 
         // 2. 同サイズ帯の複数文字ブロックを参照し、短いブロックでの実測高さ過小評価を安定化する
@@ -131,11 +146,13 @@ public struct BoldTextDetector: Sendable {
     /// - Parameter block: 解析対象の BlockInput
     /// - Parameter image: 8-bit グレースケール画像バッファ
     /// - Parameter excludedRanges: インラインコード等として測定・太字判定から除外する文字インデックス範囲配列
+    /// - Parameter excludedPixelXRuns: 背景チップ領域のはみ出し混入を防ぐため文字測定から除外する水平ピクセル区間配列
     /// - Returns: 文字ごとの測定値を格納した MeasuredBlock
     private func measureBlock(
         _ block: BlockInput,
         in image: GrayscaleBuffer,
-        excludedRanges: [Range<Int>]
+        excludedRanges: [Range<Int>],
+        excludedPixelXRuns: [Range<Int>]
     ) -> MeasuredBlock {
         let characters = Array(block.text)
         let normalizedExclusions = RecognizedBlock.normalizeRanges(excludedRanges, textLength: characters.count)
@@ -176,7 +193,8 @@ public struct BoldTextDetector: Sendable {
                     visionRect: charBox,
                     in: image,
                     backgroundLuminance: bgLum,
-                    peakContrast: peakContrast
+                    peakContrast: peakContrast,
+                    excludedPixelXRuns: excludedPixelXRuns
                 ) {
                     measurements[idx] = measurement
                     if measurement.isMeasurableContent {
@@ -264,23 +282,41 @@ public struct BoldTextDetector: Sendable {
     /// - Parameter image: 8-bit グレースケール画像バッファ
     /// - Parameter backgroundLuminance: 推定された局所背景輝度
     /// - Parameter peakContrast: 推定された前景ピークコントラスト
+    /// - Parameter excludedPixelXRuns: 隣接する背景チップの水平ピクセル区間配列（はみ出し画素の混入を除外）
     /// - Returns: 測定に成功した場合は CharMeasurement、領域が極小または空の場合は nil
     private func measureCharacter(
         _ character: Character,
         visionRect: CGRect,
         in image: GrayscaleBuffer,
         backgroundLuminance: Double,
-        peakContrast: Double
+        peakContrast: Double,
+        excludedPixelXRuns: [Range<Int>]
     ) -> CharMeasurement? {
         let baseRect = visionRectToPixelRect(
             visionRect,
             imageWidth: image.width,
             imageHeight: image.height
         )
-        let cx0 = max(0, baseRect.minX - 1)
-        let cx1 = min(image.width, baseRect.maxX + 1)
+        var cx0 = max(0, baseRect.minX - 1)
+        var cx1 = min(image.width, baseRect.maxX + 1)
         let cy0 = max(0, baseRect.minY - 1)
         let cy1 = min(image.height, baseRect.maxY + 1)
+
+        // Vision の粗い文字枠が隣接するインラインコード背景チップへ数ピクセルはみ出した場合、
+        // チップのベタ塗り画素が余分なインクとして加算されてストローク幅が過大評価されるのを防ぐため
+        // チップ区間（境界アンチエイリアス保護の ±2px 込み）を水平範囲から除外する
+        if !excludedPixelXRuns.isEmpty {
+            guard let clippedRange = clipHorizontalRange(
+                cx0..<cx1,
+                excluding: excludedPixelXRuns,
+                boundaryMargin: 2
+            ) else {
+                return nil
+            }
+            cx0 = clippedRange.lowerBound
+            cx1 = clippedRange.upperBound
+        }
+
         let cw = cx1 - cx0
         let ch = cy1 - cy0
         guard cw >= 3, ch >= 3 else {
@@ -705,6 +741,41 @@ public struct BoldTextDetector: Sendable {
             return lower < upper ? (lower..<upper) : nil
         }
         return RecognizedBlock.normalizeBoldRanges(trimmed, textLength: chars.count)
+    }
+
+    /// 水平ピクセル範囲から指定された除外区間群（境界マージン込み）を差し引き、残存する最長区間を返す
+    /// - Parameter range: 対象文字の水平ピクセル範囲 `[cx0, cx1)`
+    /// - Parameter excludedRuns: 除外する背景チップの水平ピクセル区間配列
+    /// - Parameter boundaryMargin: チップ端の角丸・アンチエイリアス境界を確実に避けるための左右追加マージン（ピクセル）
+    /// - Returns: 除外後に残存する最長の水平ピクセル範囲（残存しない場合は nil）
+    private func clipHorizontalRange(
+        _ range: Range<Int>,
+        excluding excludedRuns: [Range<Int>],
+        boundaryMargin: Int
+    ) -> Range<Int>? {
+        var remaining: [Range<Int>] = [range]
+        for run in excludedRuns {
+            let expandedLower = run.lowerBound - boundaryMargin
+            let expandedUpper = run.upperBound + boundaryMargin
+            var nextRemaining: [Range<Int>] = []
+            for seg in remaining {
+                if expandedUpper <= seg.lowerBound || expandedLower >= seg.upperBound {
+                    nextRemaining.append(seg)
+                } else {
+                    if expandedLower > seg.lowerBound {
+                        nextRemaining.append(seg.lowerBound..<expandedLower)
+                    }
+                    if expandedUpper < seg.upperBound {
+                        nextRemaining.append(expandedUpper..<seg.upperBound)
+                    }
+                }
+            }
+            remaining = nextRemaining
+            if remaining.isEmpty {
+                return nil
+            }
+        }
+        return remaining.max(by: { $0.count < $1.count })
     }
 
     // MARK: - ユーティリティ

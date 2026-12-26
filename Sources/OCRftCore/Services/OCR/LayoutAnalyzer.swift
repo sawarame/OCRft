@@ -1004,9 +1004,12 @@ public struct LayoutAnalyzer: Sendable {
             return false
         }
 
-        // 3. 文字サイズが大きく異ならないこと（小文字のみや 1 文字折り返しの差は許容）
+        // 3. 文字サイズが大きく異ならないこと（小文字のみ・1 文字折り返しや片方のみ背景チップ付き行の差は許容）
         let heightRatio = min(prevHeight, nextHeight) / referenceHeight
-        guard heightRatio >= 0.60 else {
+        let hasInlineCodeAsymmetry = previousSegment.styledText.inlineCodeRanges.isEmpty
+            != nextSegment.styledText.inlineCodeRanges.isEmpty
+        let minHeightRatio: CGFloat = hasInlineCodeAsymmetry ? 0.55 : 0.60
+        guard heightRatio >= minHeightRatio else {
             return false
         }
 
@@ -1407,9 +1410,13 @@ public struct LayoutAnalyzer: Sendable {
             return false
         }
 
-        // 2. フォント高さが同一文字サイズ帯であること（ディセンダの有無による 0.68 倍程度の差は許容）
+        // 2. フォント高さが同一文字サイズ帯であること
+        //    ディセンダの有無による 0.68 倍程度の差に加え、片方の行のみに背景チップ付きインラインコードがある場合は
+        //    チップの上下余白分だけ Vision の行枠が膨らむため 0.55 倍まで許容する
         let heightRatio = min(prevHeight, nextHeight) / max(prevHeight, nextHeight)
-        guard heightRatio >= 0.68 else {
+        let hasInlineCodeAsymmetry = previousLine.containsInlineCode != nextLine.containsInlineCode
+        let minHeightRatio: CGFloat = hasInlineCodeAsymmetry ? 0.55 : 0.68
+        guard heightRatio >= minHeightRatio else {
             return false
         }
 
@@ -2302,6 +2309,12 @@ internal struct LineCluster: Sendable, Equatable {
     var averageFontHeight: CGFloat {
         guard !blocks.isEmpty else { return 0 }
         return blocks.map(\.estimatedFontHeight).reduce(0, +) / CGFloat(blocks.count)
+    }
+
+    /// 行内のいずれかのブロックに背景色付きインラインコードが含まれるかどうか
+    /// - Returns: インラインコード範囲を持つブロックが 1 つ以上あれば true
+    var containsInlineCode: Bool {
+        blocks.contains { !$0.inlineCodeRanges.isEmpty }
     }
 
     /// 行内セグメントをスペース結合した 1 行のスタイル付きテキスト

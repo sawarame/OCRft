@@ -209,19 +209,22 @@ public struct VisionOCRService: Sendable {
         // 同一行上で大きく重なり合う重複観測（例: 行全体ブロックと末尾部分重複ブロック）を事前に抑止する
         let deduplicatedEntries = deduplicateOverlappingEntries(validEntries)
 
-        // 入力画像の背景チップ特徴から各ブロックのインラインコード範囲をオフライン判定する
+        // 入力画像の背景チップ特徴から各ブロックのインラインコード範囲およびチップ水平ピクセル区間をオフライン判定する
         let inlineCodeDetector = InlineCodeDetector()
-        let detectedInlineCodeRanges = inlineCodeDetector.detectInlineCodeRanges(
+        let detectedInlineCodeDetails = inlineCodeDetector.detectInlineCodeDetails(
             in: cgImage,
             observations: deduplicatedEntries
         )
+        let detectedInlineCodeRanges = detectedInlineCodeDetails.map(\.ranges)
+        let detectedChipPixelXRuns = detectedInlineCodeDetails.map(\.chipPixelXRuns)
 
-        // インラインコード領域を除外したうえで、入力画像のピクセル特徴から各ブロックの太字範囲をオフライン判定する
+        // インラインコード文字範囲および背景チップピクセル区間を除外したうえで、各ブロックの太字範囲をオフライン判定する
         let boldDetector = BoldTextDetector()
         let detectedBoldRanges = boldDetector.detectBoldRanges(
             in: cgImage,
             observations: deduplicatedEntries,
-            excludedRanges: detectedInlineCodeRanges
+            excludedRanges: detectedInlineCodeRanges,
+            excludedPixelXRuns: detectedChipPixelXRuns
         )
 
         return deduplicatedEntries.enumerated().map { index, entry in

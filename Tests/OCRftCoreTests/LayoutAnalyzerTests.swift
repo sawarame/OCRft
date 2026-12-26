@@ -926,6 +926,41 @@ struct LayoutAnalyzerTests {
         #expect(doc.html.contains("<li><code>alpha</code> <code>beta</code> の設定値を右端まで記述して <code>gamma</code> を適用する</li>"))
     }
 
+    /// インラインコード背景チップの上下余白により 1 行目の枠高さが膨らみ 2 行目との高さ比が 0.68 未満（例: 0.62）になった場合でも、折り返し継続行が正しく結合されることを検証する
+    @Test("インラインコード付き行からチップなし継続行への高さ差を含む折り返しリスト結合")
+    func joinsWrappedListLineWhenInlineCodeInflatesFirstLineHeight() {
+        let analyzer = LayoutAnalyzer()
+        let blocks = [
+            // 1 行目は背景チップの上下余白分だけバウンディングボックス高さが大きい（0.084）
+            RecognizedBlock(
+                text: "• app_default_profile（read_only）など共通設定の項目および",
+                boundingBox: CGRect(x: 0.035, y: 0.10, width: 0.94, height: 0.084),
+                estimatedFontHeight: 0.084,
+                inlineCodeRanges: [2..<21, 22..<31]
+            ),
+            // 2 行目は日本語のみでチップなしのため枠高さが小さい（0.052、高さ比 = 0.052 / 0.084 ≈ 0.619）
+            RecognizedBlock(
+                text: "既定値を見直す",
+                boundingBox: CGRect(x: 0.060, y: 0.20, width: 0.18, height: 0.052),
+                estimatedFontHeight: 0.052
+            ),
+            RecognizedBlock(
+                text: "• 既存の単体テストと出力形式の互換性を維持する",
+                boundingBox: CGRect(x: 0.035, y: 0.34, width: 0.48, height: 0.055),
+                estimatedFontHeight: 0.055
+            )
+        ]
+
+        let doc = analyzer.analyze(blocks)
+
+        // 2 行目が別段落 <p> に分離されず、同一の箇条書き項目へ結合されること
+        #expect(doc.markdown == """
+        - `app_default_profile`（`read_only`）など共通設定の項目および既定値を見直す
+        - 既存の単体テストと出力形式の互換性を維持する
+        """)
+        #expect(!doc.html.contains("<p>"))
+    }
+
     /// 同一行上で大きく重なり合う重複認識ブロックが二重出力されず、複数列テーブルの別列ブロックは保持されることを検証する
     @Test("同一行の重複認識ブロック抑止と複数列テーブルの保持")
     func deduplicatesOverlappingLineBlocksWithoutAffectingTableColumns() {

@@ -29,18 +29,35 @@ public struct InlineCodeDetector: Sendable {
         }
     }
 
+    /// 1 ブロックに対するインラインコード検出結果（文字インデックス範囲と検証済み背景チップの水平ピクセル区間）
+    public struct BlockDetectionResult: Sendable, Equatable {
+        /// 検出されたインラインコードの文字インデックス範囲配列
+        public let ranges: [Range<Int>]
+        /// 検証済み背景チップの水平ピクセル区間配列（画像左上原点 X 座標系 `[minX, maxX)`）
+        public let chipPixelXRuns: [Range<Int>]
+
+        /// BlockDetectionResult を初期化する
+        /// - Parameter ranges: 検出されたインラインコードの文字インデックス範囲配列
+        /// - Parameter chipPixelXRuns: 検証済み背景チップの水平ピクセル区間配列
+        /// - Returns: 初期化された BlockDetectionResult インスタンス
+        public init(ranges: [Range<Int>], chipPixelXRuns: [Range<Int>]) {
+            self.ranges = ranges
+            self.chipPixelXRuns = chipPixelXRuns
+        }
+    }
+
     /// InlineCodeDetector を初期化する
     /// - Returns: 初期化された InlineCodeDetector インスタンス
     public init() {}
 
-    /// Vision の認識結果一覧と元画像（CGImage）から、各ブロックのインラインコード文字インデックス範囲配列を抽出する
+    /// Vision の認識結果一覧と元画像（CGImage）から、各ブロックのインラインコード文字範囲と背景チップピクセル区間を抽出する
     /// - Parameter cgImage: OCR 認識に使用した正立済みの CGImage
     /// - Parameter observations: Vision が返した VNRecognizedText と観測矩形・トリミング済みテキストの対応配列
-    /// - Returns: 入力配列と同じ順序で対応するインラインコード文字インデックス範囲（`[Range<Int>]`）の配列
-    public func detectInlineCodeRanges(
+    /// - Returns: 入力配列と同じ順序で対応する BlockDetectionResult の配列
+    public func detectInlineCodeDetails(
         in cgImage: CGImage,
         observations: [(candidate: VNRecognizedText, observationBox: CGRect, trimmedText: String)]
-    ) -> [[Range<Int>]] {
+    ) -> [BlockDetectionResult] {
         let inputs: [BlockInput] = observations.map { item in
             let charBoxes = Self.extractCharacterBoundingBoxes(
                 from: item.candidate,
@@ -52,7 +69,36 @@ public struct InlineCodeDetector: Sendable {
                 characterBoundingBoxes: charBoxes
             )
         }
-        return detectInlineCodeRanges(in: cgImage, blocks: inputs)
+        return detectInlineCodeDetails(in: cgImage, blocks: inputs)
+    }
+
+    /// 任意の BlockInput 配列と元画像（CGImage）から、各ブロックのインラインコード文字範囲と背景チップピクセル区間を抽出する
+    /// - Parameter cgImage: 解析対象の CGImage
+    /// - Parameter blocks: 各テキストブロックの文字矩形入力配列
+    /// - Returns: 入力配列と同じ順序で対応する BlockDetectionResult の配列
+    public func detectInlineCodeDetails(
+        in cgImage: CGImage,
+        blocks: [BlockInput]
+    ) -> [BlockDetectionResult] {
+        guard !blocks.isEmpty,
+              let rgbImage = RGBImageBuffer(cgImage: cgImage) else {
+            return Array(repeating: BlockDetectionResult(ranges: [], chipPixelXRuns: []), count: blocks.count)
+        }
+
+        return blocks.map { block in
+            detectInlineCodeDetail(for: block, in: rgbImage)
+        }
+    }
+
+    /// Vision の認識結果一覧と元画像（CGImage）から、各ブロックのインラインコード文字インデックス範囲配列を抽出する
+    /// - Parameter cgImage: OCR 認識に使用した正立済みの CGImage
+    /// - Parameter observations: Vision が返した VNRecognizedText と観測矩形・トリミング済みテキストの対応配列
+    /// - Returns: 入力配列と同じ順序で対応するインラインコード文字インデックス範囲（`[Range<Int>]`）の配列
+    public func detectInlineCodeRanges(
+        in cgImage: CGImage,
+        observations: [(candidate: VNRecognizedText, observationBox: CGRect, trimmedText: String)]
+    ) -> [[Range<Int>]] {
+        detectInlineCodeDetails(in: cgImage, observations: observations).map(\.ranges)
     }
 
     /// 任意の BlockInput 配列と元画像（CGImage）から、各ブロックのインラインコード文字インデックス範囲配列を抽出する
@@ -63,14 +109,7 @@ public struct InlineCodeDetector: Sendable {
         in cgImage: CGImage,
         blocks: [BlockInput]
     ) -> [[Range<Int>]] {
-        guard !blocks.isEmpty,
-              let rgbImage = RGBImageBuffer(cgImage: cgImage) else {
-            return Array(repeating: [], count: blocks.count)
-        }
-
-        return blocks.map { block in
-            detectInlineCodeRanges(for: block, in: rgbImage)
-        }
+        detectInlineCodeDetails(in: cgImage, blocks: blocks).map(\.ranges)
     }
 
     // MARK: - Vision 文字バウンディングボックス抽出
@@ -108,16 +147,17 @@ public struct InlineCodeDetector: Sendable {
 
     // MARK: - ブロック単位の背景チップ解析
 
-    /// 1 ブロック内の背景色プロファイルから背景チップ付きインラインコード範囲を抽出する
+    /// 1 ブロック内の背景色プロファイルから背景チップ付きインラインコード範囲およびチップ水平ピクセル区間を抽出する
     /// - Parameter block: 解析対象の BlockInput
     /// - Parameter image: 8-bit RGB 画像バッファ
-    /// - Returns: 正規化・前後空白トリム済みのインラインコード文字インデックス範囲配列
-    private func detectInlineCodeRanges(
+    /// - Returns: 正規化・前後空白トリム済みの文字範囲と検証済みチップ水平区間を含む BlockDetectionResult
+    private func detectInlineCodeDetail(
         for block: BlockInput,
         in image: RGBImageBuffer
-    ) -> [Range<Int>] {
+    ) -> BlockDetectionResult {
+        let emptyResult = BlockDetectionResult(ranges: [], chipPixelXRuns: [])
         let chars = Array(block.text)
-        guard !chars.isEmpty else { return [] }
+        guard !chars.isEmpty else { return emptyResult }
 
         let obsRect = visionRectToPixelRect(
             block.observationBoundingBox,
@@ -127,12 +167,12 @@ public struct InlineCodeDetector: Sendable {
         let obsWidth = obsRect.maxX - obsRect.minX
         let obsHeight = obsRect.maxY - obsRect.minY
         guard obsWidth >= 4, obsHeight >= 6 else {
-            return []
+            return emptyResult
         }
 
         // 1. 観測行の上下外側マージンから、行・セルのベース背景色を推定する
         guard let pageBackground = estimatePageBackground(for: obsRect, in: image) else {
-            return []
+            return emptyResult
         }
 
         // 2. 観測行内の前景文字極性（ライト背景上の暗文字 / ダーク背景上の明文字）とピークコントラストを推定する
@@ -142,7 +182,7 @@ public struct InlineCodeDetector: Sendable {
             in: image
         )
         guard peakContrast >= 20.0 else {
-            return []
+            return emptyResult
         }
 
         // 3. 水平各列の垂直スリットから非インク局所背景色を抽出し、ベース背景と明確に異なるチップ背景列を特定する
@@ -150,7 +190,7 @@ public struct InlineCodeDetector: Sendable {
         let scanMinX = max(0, obsRect.minX - padX)
         let scanMaxX = min(image.width, obsRect.maxX + padX)
         guard scanMaxX > scanMinX else {
-            return []
+            return emptyResult
         }
 
         // Vision の観測矩形がチップより上下に大きくなる場合でもチップ内部を確実に捉えるため、
@@ -159,7 +199,7 @@ public struct InlineCodeDetector: Sendable {
         let bandY0 = min(image.height - 1, max(0, obsRect.minY + insetY))
         let bandY1 = max(bandY0 + 1, min(image.height, obsRect.maxY - insetY))
         guard bandY1 - bandY0 >= 4 else {
-            return []
+            return emptyResult
         }
 
         let scanWidth = scanMaxX - scanMinX
@@ -198,7 +238,7 @@ public struct InlineCodeDetector: Sendable {
             maxBridgeGap: max(2, obsHeight / 8)
         )
         guard !rawRuns.isEmpty else {
-            return []
+            return emptyResult
         }
 
         // 5. 各チップ候補について最小幅・色均一性・上下外側でのベース背景復帰（テーブル行全体背景の除外）を検証する
@@ -217,11 +257,11 @@ public struct InlineCodeDetector: Sendable {
             )
         }
         guard !verifiedRuns.isEmpty else {
-            return []
+            return emptyResult
         }
 
         // 6. 検証済みチップ水平区間へ含まれる文字インデックス範囲を抽出する
-        return mapRunsToCharacterRanges(
+        let ranges = mapRunsToCharacterRanges(
             verifiedRuns,
             chars: chars,
             characterBoundingBoxes: block.characterBoundingBoxes,
@@ -231,6 +271,7 @@ public struct InlineCodeDetector: Sendable {
             peakContrast: peakContrast,
             in: image
         )
+        return BlockDetectionResult(ranges: ranges, chipPixelXRuns: verifiedRuns)
     }
 
     // MARK: - 1. ベース背景・前景極性推定
