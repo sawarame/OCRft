@@ -22,12 +22,14 @@ struct GoldenOCRComparisonTests {
             let document = analyzer.analyze(blocks)
 
             let ignoreOCRSpacing = fixtureCase.config.ignoreOCRSpacingDifferences ?? false
+            let ignoreASCIICase = fixtureCase.config.ignoreASCIICaseDifferences ?? false
             let markdownDiff = GoldenOutputComparator.compare(
                 caseName: fixtureCase.name,
                 formatName: "markdown",
                 expected: fixtureCase.expectedMarkdown,
                 actual: document.markdown,
-                ignoreOCRSpacingDifferences: ignoreOCRSpacing
+                ignoreOCRSpacingDifferences: ignoreOCRSpacing,
+                ignoreASCIICaseDifferences: ignoreASCIICase
             )
             #expect(markdownDiff == nil, Comment(rawValue: markdownDiff ?? ""))
 
@@ -36,7 +38,8 @@ struct GoldenOCRComparisonTests {
                 formatName: "html",
                 expected: fixtureCase.expectedHTML,
                 actual: document.html,
-                ignoreOCRSpacingDifferences: ignoreOCRSpacing
+                ignoreOCRSpacingDifferences: ignoreOCRSpacing,
+                ignoreASCIICaseDifferences: ignoreASCIICase
             )
             #expect(htmlDiff == nil, Comment(rawValue: htmlDiff ?? ""))
         }
@@ -255,5 +258,33 @@ struct GoldenFixtureInfrastructureTests {
             ignoreOCRSpacingDifferences: true
         )
         #expect(brokenDecoration != nil)
+
+        // ignoreASCIICaseDifferences: true では ASCII 英字の大小文字差のみを吸収し、文字欠落や装飾崩れは確実に検知すること
+        let caseMatch = GoldenOutputComparator.compare(
+            caseName: "case_case",
+            formatName: "markdown",
+            expected: "- `ParserService` / `LayoutEngine` の変換処理",
+            actual: "- `Parserservice` / `LayoutEngine` の変換処理",
+            ignoreASCIICaseDifferences: true
+        )
+        #expect(caseMatch == nil)
+
+        let missingCharMismatch = GoldenOutputComparator.compare(
+            caseName: "case_case",
+            formatName: "markdown",
+            expected: "- `ParserService` / `LayoutEngine` の変換処理",
+            actual: "- `ParserServic` / `LayoutEngine` の変換処理",
+            ignoreASCIICaseDifferences: true
+        )
+        #expect(missingCharMismatch != nil)
+
+        let caseSensitiveMismatch = GoldenOutputComparator.compare(
+            caseName: "case_case",
+            formatName: "markdown",
+            expected: "- `ParserService`",
+            actual: "- `Parserservice`",
+            ignoreASCIICaseDifferences: false
+        )
+        #expect(caseSensitiveMismatch != nil)
     }
 }

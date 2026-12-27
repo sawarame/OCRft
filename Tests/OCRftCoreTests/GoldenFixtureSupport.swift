@@ -9,20 +9,25 @@ struct GoldenFixtureConfig: Decodable, Equatable, Sendable {
     let usesLanguageCorrection: Bool?
     /// OS バージョン間の OCR 出力における日本語・記号・インライン装飾境界の半角スペース差を正規化して比較するかどうか（既定は false）
     let ignoreOCRSpacingDifferences: Bool?
+    /// OS バージョン間の OCR 出力における ASCII 英字の大文字・小文字差を正規化して比較するかどうか（既定は false）
+    let ignoreASCIICaseDifferences: Bool?
 
     /// GoldenFixtureConfig を初期化する
     /// - Parameter recognitionLanguages: 認識言語コード一覧
     /// - Parameter usesLanguageCorrection: 言語補正の有効/無効
     /// - Parameter ignoreOCRSpacingDifferences: 境界スペース差を正規化して比較する場合は true
+    /// - Parameter ignoreASCIICaseDifferences: ASCII 英字の大文字・小文字差を正規化して比較する場合は true
     /// - Returns: 初期化された GoldenFixtureConfig インスタンス
     init(
         recognitionLanguages: [String]? = nil,
         usesLanguageCorrection: Bool? = nil,
-        ignoreOCRSpacingDifferences: Bool? = nil
+        ignoreOCRSpacingDifferences: Bool? = nil,
+        ignoreASCIICaseDifferences: Bool? = nil
     ) {
         self.recognitionLanguages = recognitionLanguages
         self.usesLanguageCorrection = usesLanguageCorrection
         self.ignoreOCRSpacingDifferences = ignoreOCRSpacingDifferences
+        self.ignoreASCIICaseDifferences = ignoreASCIICaseDifferences
     }
 
     /// 設定値に応じた VisionOCRService インスタンスを生成する
@@ -363,25 +368,48 @@ enum GoldenOutputComparator {
             .joined(separator: "\n")
     }
 
+    /// OS バージョン間の Apple Vision 出力で揺れやすい ASCII 英大文字（A〜Z）のみを小文字へ統一する
+    /// - Parameter text: 正規化対象の文字列
+    /// - Returns: ASCII 英大文字を小文字へ正規化した文字列
+    static func normalizeASCIICase(_ text: String) -> String {
+        var result = String()
+        result.unicodeScalars.reserveCapacity(text.unicodeScalars.count)
+        for scalar in text.unicodeScalars {
+            if scalar.value >= 0x41 && scalar.value <= 0x5A,
+               let lowered = UnicodeScalar(scalar.value + 0x20) {
+                result.unicodeScalars.append(lowered)
+            } else {
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
     /// 期待文字列と実測文字列を正規化後に完全一致比較し、不一致時のみ差分メッセージを返す
     /// - Parameter caseName: フィクスチャケース名
     /// - Parameter formatName: 出力フォーマット名（例: "markdown" / "html"）
     /// - Parameter expected: 期待値文字列
     /// - Parameter actual: 実測値文字列
     /// - Parameter ignoreOCRSpacingDifferences: OS 間の非本質的な境界スペース差を正規化して比較する場合は true
+    /// - Parameter ignoreASCIICaseDifferences: OS 間の ASCII 英字の大文字・小文字差を正規化して比較する場合は true
     /// - Returns: 一致時は nil、不一致時はケース名・フォーマット名・行差分を含むメッセージ
     static func compare(
         caseName: String,
         formatName: String,
         expected: String,
         actual: String,
-        ignoreOCRSpacingDifferences: Bool = false
+        ignoreOCRSpacingDifferences: Bool = false,
+        ignoreASCIICaseDifferences: Bool = false
     ) -> String? {
         var normalizedExpected = normalize(expected)
         var normalizedActual = normalize(actual)
         if ignoreOCRSpacingDifferences {
             normalizedExpected = normalizeOCRSpacing(normalizedExpected)
             normalizedActual = normalizeOCRSpacing(normalizedActual)
+        }
+        if ignoreASCIICaseDifferences {
+            normalizedExpected = normalizeASCIICase(normalizedExpected)
+            normalizedActual = normalizeASCIICase(normalizedActual)
         }
         if normalizedExpected == normalizedActual {
             return nil

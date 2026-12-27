@@ -1,3 +1,4 @@
 {
-  "ignoreOCRSpacingDifferences": true
+  "ignoreOCRSpacingDifferences": true,
+  "ignoreASCIICaseDifferences": true
 }
