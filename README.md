@@ -29,7 +29,11 @@ Apple の Vision フレームワークを用いて端末内で画像を解析し
 
 ## インストール
 
-### Homebrew（おすすめ）
+### Mac App Store（おすすめ）
+
+[Mac App Store から OCRft をダウンロード](https://apps.apple.com/jp/app/ocrft/id6840293706)
+
+### Homebrew
 
 ```bash
 brew install --cask sawarame/tap/ocrft

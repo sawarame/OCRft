@@ -1278,7 +1278,7 @@
        ========================================================================= */
     .install-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       gap: 20px;
       margin-bottom: 24px;
     }
@@ -1327,6 +1327,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      min-width: 0;
+      max-width: 100%;
       padding: 12px 14px;
       border-radius: 12px;
       background-color: var(--code-bg);
@@ -1595,6 +1597,10 @@
         grid-template-columns: repeat(2, 1fr);
       }
 
+      .install-grid {
+        grid-template-columns: 1fr;
+      }
+
       .privacy-banner {
         grid-template-columns: 1fr;
         padding: 28px 24px;
@@ -1714,7 +1720,14 @@
           </p>
 
           <div class="hero-cta">
-            <a class="btn btn-primary" href="#install">
+            <a class="btn btn-primary" href="https://apps.apple.com/jp/app/ocrft/id6840293706" target="_blank" rel="noopener noreferrer">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.78-.96 2.84 1.04.08 2.09-.52 2.72-1.3z"></path>
+              </svg>
+              <span data-i18n="hero.ctaAppStore">Mac App Store で入手</span>
+            </a>
+
+            <a class="btn" href="#install">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                 <polyline points="7 10 12 15 17 10"></polyline>
@@ -2114,7 +2127,7 @@
           <span class="section-tag">DOWNLOAD &amp; INSTALL</span>
           <h2 data-i18n="install.heading">インストールと動作環境</h2>
           <p data-i18n="install.sub">
-            Homebrew または GitHub Releases からすぐに導入できます。
+            Mac App Store、Homebrew、または GitHub Releases からすぐに導入できます。
           </p>
         </div>
 
@@ -2122,6 +2135,24 @@
           <div class="install-card featured">
             <div>
               <span class="install-pill" data-i18n="install.recommended">おすすめ</span>
+              <h3 data-i18n="install.appStoreTitle">Mac App Store から入手</h3>
+              <p data-i18n="install.appStoreDesc">
+                クリックだけで安全に導入でき、アプリのアップデートも App Store から自動で受け取れます。
+              </p>
+            </div>
+            <div>
+              <a class="btn btn-primary" href="https://apps.apple.com/jp/app/ocrft/id6840293706" target="_blank" rel="noopener noreferrer">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.78-.96 2.84 1.04.08 2.09-.52 2.72-1.3z"></path>
+                </svg>
+                <span data-i18n="install.appStoreBtn">Mac App Store で開く</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="install-card">
+            <div>
+              <span class="install-pill" data-i18n="install.cli">Homebrew / CLI</span>
               <h3 data-i18n="install.brewTitle">Homebrew Cask でインストール</h3>
               <p data-i18n="install.brewDesc">
                 ターミナルから 1 コマンドでインストール・アップデート管理ができます。
@@ -2142,7 +2173,7 @@
               </p>
             </div>
             <div>
-              <a class="btn btn-primary" href="https://github.com/sawarame/OCRft/releases" target="_blank" rel="noopener noreferrer">
+              <a class="btn" href="https://github.com/sawarame/OCRft/releases" target="_blank" rel="noopener noreferrer">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                 <span data-i18n="install.githubBtn">GitHub Releases を開く</span>
               </a>
@@ -2242,6 +2273,7 @@
       </div>
 
       <div class="footer-links">
+        <a href="https://apps.apple.com/jp/app/ocrft/id6840293706" target="_blank" rel="noopener noreferrer" data-i18n="footer.appStore">Mac App Store</a>
         <a href="./privacy-policy.html" data-i18n="footer.privacy">プライバシーポリシー</a>
         <a href="https://github.com/sawarame/OCRft" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/sawarame/OCRft/releases" target="_blank" rel="noopener noreferrer">Releases</a>
@@ -2280,6 +2312,7 @@
         "hero.eyebrow": "macOS メニューバー常駐 · 100% オフライン OCR",
         "hero.title": "表も構造もそのまま。<br>画像を瞬時に <span class=\"nowrap\"><span class=\"hero-accent\">Markdown</span> へ</span>",
         "hero.lead": "OCRft は Apple Vision を用いた macOS 向け完全オフライン OCR ユーティリティ。スクリーンショットや画像内の表・見出し・リスト構造を解析し、Markdown / HTML / テキストとしてプレビュー編集・コピーできます。",
+        "hero.ctaAppStore": "Mac App Store で入手",
         "hero.ctaInstall": "インストール方法を見る",
         "hero.metaOs": "macOS 14.0 Sonoma 以降",
         "hero.metaArch": "Apple Silicon & Intel 対応",
@@ -2347,8 +2380,12 @@
         "privacy.c3": "アクセシビリティ・画面収録権限不要",
         "privacy.c4": "macOS App Sandbox 準拠",
         "install.heading": "インストールと動作環境",
-        "install.sub": "Homebrew または GitHub Releases からすぐに導入できます。",
+        "install.sub": "Mac App Store、Homebrew、または GitHub Releases からすぐに導入できます。",
         "install.recommended": "おすすめ",
+        "install.appStoreTitle": "Mac App Store から入手",
+        "install.appStoreDesc": "クリックだけで安全に導入でき、アプリのアップデートも App Store から自動で受け取れます。",
+        "install.appStoreBtn": "Mac App Store で開く",
+        "install.cli": "Homebrew / CLI",
         "install.brewTitle": "Homebrew Cask でインストール",
         "install.brewDesc": "ターミナルから 1 コマンドでインストール・アップデート管理ができます。",
         "install.direct": "直接ダウンロード",
@@ -2370,6 +2407,7 @@
         "faq.a3": "いいえ、一切送信されません。Apple Vision を用いた文字認識、構造解析、プレビュー表示まですべてお使いの Mac 端末内でオフライン完結します。",
         "faq.q4": "グローバルショートカットを登録できないと表示されます",
         "faq.a4": "macOS のシステムショートカットや他の常駐アプリとキーが競合している可能性があります。設定画面（⌘,）から任意の別ショートカットに変更してください。",
+        "footer.appStore": "Mac App Store",
         "footer.privacy": "プライバシーポリシー",
         "footer.support": "サポート / お問い合わせ"
       },
@@ -2385,7 +2423,8 @@
         "hero.eyebrow": "macOS Menu Bar Utility · 100% Offline OCR",
         "hero.title": "Keep Tables &amp; Structure.<br>Images to <span class=\"hero-accent\">Markdown</span> Instantly",
         "hero.lead": "OCRft is a fast, fully offline macOS menu bar OCR utility powered by Apple's Vision framework. Turn screenshots and images into clean Markdown, HTML, or plain text—complete with live rich-text preview editing.",
-        "hero.ctaInstall": "Download & Install",
+        "hero.ctaAppStore": "Download on the Mac App Store",
+        "hero.ctaInstall": "Other Install Options",
         "hero.metaOs": "macOS 14.0 Sonoma or later",
         "hero.metaArch": "Apple Silicon & Intel Universal",
         "hero.metaLang": "5 Languages",
@@ -2452,8 +2491,12 @@
         "privacy.c3": "No Accessibility or Screen Recording permission",
         "privacy.c4": "Full macOS App Sandbox compliance",
         "install.heading": "Install & Requirements",
-        "install.sub": "Install via Homebrew Cask or download directly from GitHub Releases.",
+        "install.sub": "Install from the Mac App Store, Homebrew Cask, or GitHub Releases.",
         "install.recommended": "Recommended",
+        "install.appStoreTitle": "Download on the Mac App Store",
+        "install.appStoreDesc": "Install with a single click and receive automatic updates directly through the Mac App Store.",
+        "install.appStoreBtn": "Open in Mac App Store",
+        "install.cli": "Homebrew / CLI",
         "install.brewTitle": "Install via Homebrew Cask",
         "install.brewDesc": "Install and keep OCRft up to date with a single terminal command.",
         "install.direct": "Direct Download",
@@ -2475,6 +2518,7 @@
         "faq.a3": "Never. All OCR recognition, layout analysis, and preview rendering happen 100% offline on your Mac.",
         "faq.q4": "What if my global shortcut cannot be registered?",
         "faq.a4": "Another app or macOS system shortcut may already be using that key combination. Open Settings (⌘,) to record a different shortcut.",
+        "footer.appStore": "Mac App Store",
         "footer.privacy": "Privacy Policy",
         "footer.support": "Support / Issues"
       }
